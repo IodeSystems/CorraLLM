@@ -386,6 +386,29 @@ Status marks: ◻ todo · ◐ in progress · ✅ done · ⏸ parked · ❓ block
 Everything ✅ has moved to [`plan/done.md`](done.md) — this section is only what is
 still open. Items parked on hardware rather than on a decision are in §9.
 
+### ◐ P86 — Zero data retention (ZDR), key and request level — 2026-11-23
+Owner-approved design 11-23. af45685 (columns: activity.zdr, child_key.zdr, config_key.zdr; `zdr` on KeyPolicy,
+Provider, Model) + 4be5056 (`internal/proxy/zdr.go`). Effective ZDR = key (or its parent; a child cannot turn it
+off, PATCH zdr:false → 400) OR body `provider.zdr:true` / `provider.data_collection:"deny"` (OpenRouter's fields).
+Under ZDR: no activity_payload row (logReq clears, InsertActivity refuses), no slot-cache save (`Manager.Vacate`),
+no loop-cut sample or backend error text in activity.error; row keeps metadata + zdr=1. Routing: local models unless
+the cmd has `--log-prompts-dir`; remotes only with `zdr: true` on provider/model; lanes skip non-ZDR members;
+else **403 type/code `zdr_unavailable`** (in /v1/capabilities `errors` + `zdr`) before any upstream call. Flags sent:
+OpenAI `store:false`, OpenRouter `provider.zdr:true`; Anthropic (org-level agreement) and Fireworks (ZDR by default
+for open models) have no per-request flag, so `zdr: true` there means an account agreement. provider.zdr /
+data_collection stripped for every upstream but OpenRouter. Header `X-Corrallm-Zdr: 1`. Keys: `corrallm keys
+mint/set --zdr`, /v1/keys `zdr`, admin roster `zdr`. Console: "not stored (ZDR)". No key is marked ZDR (owner's call).
+Live 11-23 v0.3.0-133-g4be5056 (handoff, Swift pid 870965 kept): Swift + provider.zdr → 200, header, row zdr=1, 0
+payload rows; anthropic-claude-haiku-5-5 + provider.zdr → 403 zdr_unavailable, 0 tokens, $0.
+**next:** owner marks keys/providers zdr when wanted; check the console replay page on a zdr row in a browser (not
+done). **risks:** in-memory llama.cpp prompt cache/KV hold content until evicted (allowed, documented); llama-server
+`-lv 4` logs JSON schemas/grammars of response_format/tools (not prompt text) to the journal for every request;
+the in-flight marker row (crash sweep) has no zdr column, so a cut row reads zdr=0 (it has no payload either);
+extension API routes (oidio, colmap) store byte counts only and are not ZDR-routed; a caller's other `provider`
+fields still reach non-OpenRouter upstreams as before. Pre-existing, not ZDR: swapSlot skips bodies < 16 KiB without
+updating the resident marker, so the next swap saves the small request's state under the old conversation's name.
+**optional:** `zdr` per model on /v1/models; zdr on the in-flight marker; drop all `provider` fields for non-OpenRouter.
+
 ### ◐ P85 — SSE keep-alive for queued streaming requests — 2026-11-20
 Owner design 11-20. f9baff6 (`internal/proxy/ssekeepalive.go`): stream:true on /v1/chat/completions and
 /v1/completions, still waiting (queue or cold load) after `scheduler.streamCommitAfter` (default 30s, "off"
