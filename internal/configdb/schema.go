@@ -165,7 +165,9 @@ CREATE TABLE IF NOT EXISTS config_key (
     -- the key's name on the dashboard; '' = none
     label TEXT NOT NULL DEFAULT '',
     -- P67: JSON object guardrail name → hard | soft | opt-in; '' = none
-    guardrails_json TEXT NOT NULL DEFAULT ''
+    guardrails_json TEXT NOT NULL DEFAULT '',
+    -- P86: 1 = zero data retention for every request by this key and its children
+    zdr INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS config_tool (

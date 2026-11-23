@@ -95,6 +95,12 @@ type KeyPolicy struct {
 	// runtime are created disabled by default, so they must be turned on before
 	// they can spend anything.
 	Disabled bool
+
+	// ZDR runs every request by this key, and by every key it minted, under
+	// zero data retention (P86): no prompt or reply is persisted anywhere, and
+	// only ZDR-eligible models serve it. A child cannot turn it off, and a
+	// request cannot either.
+	ZDR bool
 }
 
 // KeyScopeKey is a caller key's allocation identity in the quota ledger.
@@ -162,6 +168,12 @@ func (k *KeyPolicy) UnmarshalYAML(value *yaml.Node) error {
 			if name == "mint" {
 				if err := node.Decode(&k.Mint); err != nil {
 					return fmt.Errorf("key policy: `mint` must be true or false: %w", err)
+				}
+				continue
+			}
+			if name == "zdr" {
+				if err := node.Decode(&k.ZDR); err != nil {
+					return fmt.Errorf("key policy: `zdr` must be true or false: %w", err)
 				}
 				continue
 			}
@@ -245,7 +257,7 @@ func (k *KeyPolicy) UnmarshalYAML(value *yaml.Node) error {
 func (k KeyPolicy) MarshalYAML() (any, error) {
 	if len(k.Allow) == 0 && len(k.Limits) == 0 && !k.Mint &&
 		len(k.Credentials) == 0 && !k.Disabled && len(k.Models) == 0 && len(k.Budgets) == 0 && k.Label == "" &&
-		len(k.Guardrails) == 0 {
+		len(k.Guardrails) == 0 && !k.ZDR {
 		return k.Group, nil
 	}
 	m := map[string]any{"default": k.Group}
@@ -265,6 +277,9 @@ func (k KeyPolicy) MarshalYAML() (any, error) {
 	}
 	if k.Disabled {
 		m["disabled"] = true
+	}
+	if k.ZDR {
+		m["zdr"] = true
 	}
 	if len(k.Models) > 0 {
 		m["models"] = k.Models

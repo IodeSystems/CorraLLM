@@ -404,7 +404,10 @@ CREATE TABLE IF NOT EXISTS child_key (
     -- and JSON object selector → limits (what it may spend). They replace
     -- limits and credentials, which are read once and migrated.
     models      TEXT    NOT NULL DEFAULT '',
-    budgets     TEXT    NOT NULL DEFAULT ''
+    budgets     TEXT    NOT NULL DEFAULT '',
+    -- 1 = zero data retention (P86): the key's requests, and its children's,
+    -- persist no content. A child cannot turn off its parent's.
+    zdr         INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS child_key_parent ON child_key(parent);
 
@@ -656,6 +659,12 @@ var migrations = []string{
 	`ALTER TABLE activity_cache ADD COLUMN affinity TEXT NOT NULL DEFAULT ''`,
 	// `corrallm backend restart` requests (2026-11-14): new table, see restart.go.
 	backendRestartSchema,
+	// Zero data retention (P86, 2026-11-23). activity.zdr = 1: the request ran
+	// under ZDR, so the row holds metadata only and no activity_payload row was
+	// written. child_key.zdr = 1: every request by the key (and its children)
+	// runs under ZDR.
+	`ALTER TABLE activity ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE child_key ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
 }
 
 // dropStaleProbeTables removes a bench_probe_results created before A/B arms
@@ -1046,6 +1055,10 @@ type Activity struct {
 	// backend (P73): clamp lowered max_tokens, align translated a field by the
 	// capability record. "; "-separated; "" when nothing changed.
 	Note string
+	// ZDR is true when the request ran under zero data retention (P86): the
+	// row keeps metadata only, and InsertActivity writes no payload for it
+	// whatever ReqBody/RespBody hold.
+	ZDR bool
 }
 
 // movePayloads moves req_body/resp_body out of an activity table created
@@ -1112,13 +1125,13 @@ func (s *Store) InsertActivityID(a Activity) (int64, error) {
 		                       prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
 		                       ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
 		                       finish_reason, load_ms, retry_after_ms, ticket, reasoning_tokens, refused_by,
-		                       speed_source, note)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       speed_source, note, zdr)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.TS, a.Served, a.Requested, a.Placement, a.Key, a.SourceIP, a.Path, a.Status, a.DwellMS,
 		a.PromptTokens, a.CompletionTokens, a.CostUSD, a.QueuedMS, a.AudioBytes, a.Error,
 		a.TTFBMs, a.CachedTokens, a.PromptPerSec, a.PredictedPerSec,
 		a.FinishReason, a.LoadMS, a.RetryAfterMS, a.Ticket, reasoningCol(a), a.RefusedBy,
-		a.SpeedSource, a.Note,
+		a.SpeedSource, a.Note, boolInt(a.ZDR),
 	)
 	if err != nil {
 		return 0, err
@@ -1134,7 +1147,7 @@ func (s *Store) InsertActivityID(a Activity) (int64, error) {
 			return 0, err
 		}
 	}
-	if a.ReqBody != "" || a.RespBody != "" || a.RespHeaders != "" {
+	if !a.ZDR && (a.ReqBody != "" || a.RespBody != "" || a.RespHeaders != "") {
 		if _, err := tx.Exec(`INSERT INTO activity_payload (activity_id, req_body, resp_body, resp_headers) VALUES (?, ?, ?, ?)`,
 			id, a.ReqBody, a.RespBody, a.RespHeaders); err != nil {
 			return 0, err
@@ -1190,13 +1203,13 @@ func (s *Store) ActivityByID(id int64) (Activity, error) {
 		        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
 		        ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
 		        COALESCE(p.req_body, ''), COALESCE(p.resp_body, ''), COALESCE(p.resp_headers, ''),
-		        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note
+		        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note, zdr
 		 FROM activity LEFT JOIN activity_payload p ON p.activity_id = activity.id
 		 WHERE id = ?`, id).Scan(
 		&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 		&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error,
 		&a.TTFBMs, &a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.ReqBody, &a.RespBody, &a.RespHeaders,
-		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note)
+		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR)
 	return a, err
 }
 
@@ -1347,7 +1360,7 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 	const cols = `id, ts, served, requested, placement, key, source_ip, path, status, dwell_ms,
 	        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error, ttfb_ms,
 	        cached_tokens, prompt_per_sec, predicted_per_sec, finish_reason, load_ms, retry_after_ms,
-	        ticket, speed_source, note`
+	        ticket, speed_source, note, zdr`
 	q := `SELECT ` + cols + ` FROM activity`
 	wWhere, wArgs := w.ts()
 	// The window is a WHERE like any other filter, and it goes on first so the
@@ -1383,7 +1396,7 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 		if err := rows.Scan(&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 			&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error, &a.TTFBMs,
 			&a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.FinishReason, &a.LoadMS,
-			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note); err != nil {
+			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR); err != nil {
 			return nil, false, err
 		}
 		out = append(out, a)

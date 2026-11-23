@@ -62,6 +62,7 @@ var migrations = []string{
 	`ALTER TABLE config_key ADD COLUMN budgets_json TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE config_key ADD COLUMN label TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE config_key ADD COLUMN guardrails_json TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE config_key ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
 	// DEFAULT 0 is what makes this safe on the live database: every model
 	// already stored comes back enabled, which is what it was.
 	`ALTER TABLE config_model ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0`,

@@ -471,11 +471,12 @@ func writeKeys(ctx context.Context, tx querier, c *config.Config) error {
 			guards = string(b)
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO config_key (key, group_name, allow, limits_json, mint, disabled, credentials_json, models_json, budgets_json, label, guardrails_json)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO config_key (key, group_name, allow, limits_json, mint, disabled, credentials_json, models_json, budgets_json, label, guardrails_json, zdr)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			k, c.Keys[k].Group, encodeAllow(c.Keys[k].Allow),
 			limits, boolInt(c.Keys[k].Mint),
-			boolInt(c.Keys[k].Disabled), encodeKeyCredentials(c.Keys[k].Credentials), models, budgets, c.Keys[k].Label, guards); err != nil {
+			boolInt(c.Keys[k].Disabled), encodeKeyCredentials(c.Keys[k].Credentials), models, budgets, c.Keys[k].Label, guards,
+			boolInt(c.Keys[k].ZDR)); err != nil {
 			return fmt.Errorf("write key: %w", err)
 		}
 	}
@@ -483,7 +484,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 }
 
 func readKeys(ctx context.Context, db querier, c *config.Config) error {
-	rows, err := db.QueryContext(ctx, `SELECT key, group_name, allow, limits_json, mint, disabled, credentials_json, models_json, budgets_json, label, guardrails_json FROM config_key`)
+	rows, err := db.QueryContext(ctx, `SELECT key, group_name, allow, limits_json, mint, disabled, credentials_json, models_json, budgets_json, label, guardrails_json, zdr FROM config_key`)
 	if err != nil {
 		return err
 	}
@@ -491,12 +492,13 @@ func readKeys(ctx context.Context, db querier, c *config.Config) error {
 	keys := map[string]config.KeyPolicy{}
 	for rows.Next() {
 		var k, g, allow, limits, creds, models, budgets, label, guards string
-		var mint, disabled int
-		if err := rows.Scan(&k, &g, &allow, &limits, &mint, &disabled, &creds, &models, &budgets, &label, &guards); err != nil {
+		var mint, disabled, zdr int
+		if err := rows.Scan(&k, &g, &allow, &limits, &mint, &disabled, &creds, &models, &budgets, &label, &guards, &zdr); err != nil {
 			return err
 		}
 		kp := config.KeyPolicy{Group: g, Allow: decodeAllow(allow),
-			Mint: mint != 0, Disabled: disabled != 0, Credentials: decodeKeyCredentials(creds), Label: label}
+			Mint: mint != 0, Disabled: disabled != 0, Credentials: decodeKeyCredentials(creds), Label: label,
+			ZDR: zdr != 0}
 		if limits != "" {
 			var ls []config.Limit
 			if err := json.Unmarshal([]byte(limits), &ls); err != nil {

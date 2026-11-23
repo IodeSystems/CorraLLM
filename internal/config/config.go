@@ -834,6 +834,14 @@ type Provider struct {
 	// conversation to one deployment. The value is a hash of the conversation
 	// key, never the caller's key. Empty: nothing is added.
 	SessionAffinityHeader string `yaml:"sessionAffinityHeader,omitempty"`
+
+	// ZDR declares that this provider retains no prompt or reply (P86): an
+	// account-level zero-data-retention agreement, or the provider's own
+	// per-request flag, which corrallm then sends (OpenAI `store: false`,
+	// OpenRouter `provider.zdr: true`). Only a remote marked ZDR — here or on
+	// the model — may serve a ZDR request. Copied down to every model of the
+	// provider as Model.ProviderZDR.
+	ZDR bool `yaml:"zdr,omitempty"`
 }
 
 // Discover enumerates a provider's /v1/models and contributes the rows that
@@ -1187,6 +1195,13 @@ type Model struct {
 	// SessionAffinityHeader is the provider's setting, copied down with the
 	// proxy. Computed, never authored.
 	SessionAffinityHeader string `yaml:"-"`
+
+	// ZDR marks a REMOTE model as safe for a zero-data-retention request
+	// (P86); see Provider.ZDR, which sets it for every model of a provider.
+	// A local model needs no mark. ProviderZDR is the provider's flag, copied
+	// down. Computed, never authored.
+	ZDR         bool `yaml:"zdr,omitempty"`
+	ProviderZDR bool `yaml:"-"`
 
 	// ExtensionHosted is computed, never authored: true when the extension runs a
 	// local process. Only a HOSTED extension's models share a ProcKey — a remote
@@ -2660,6 +2675,10 @@ type Caller struct {
 	// minted, which is the only reading that cannot be worked around by
 	// minting another key.
 	Disabled bool
+	// ZDR is true when the key, or the key that minted it, is marked zdr
+	// (P86). A child ORs its own flag onto its parent's: it cannot turn its
+	// parent's off.
+	ZDR bool
 }
 
 // PolicyKey is the key whose configured policy applies: the parent for a
@@ -2710,6 +2729,7 @@ func (c *Config) ResolveCallerWith(cred string, issued func(key string) (IssuedK
 		cr = c.ResolveCaller(as)
 	}
 	cr.Key, cr.Parent = base, ik.Parent
+	cr.ZDR = cr.ZDR || ik.Policy.ZDR // the parent's ZDR, plus the child's own
 	return cr
 }
 
@@ -2738,6 +2758,7 @@ func (c *Config) ResolveCaller(cred string) Caller {
 // resolvePolicy fills cr's group from the policy it runs under.
 func (c *Config) resolvePolicy(cr Caller, pol KeyPolicy) Caller {
 	cr.Disabled = pol.Disabled
+	cr.ZDR = pol.ZDR
 	cr.GroupName = pol.Group
 	if cr.GroupName == "" {
 		cr.GroupName = c.UnknownKeys.FallbackGroup()
@@ -3025,6 +3046,7 @@ func (c *Config) resolveExtensions() error {
 				pm.Extension, pm.ProviderName, pm.ExtensionHosted = name, pn, hosted
 				pm.Proxy = pv.Proxy
 				pm.SessionAffinityHeader = pv.SessionAffinityHeader
+				pm.ProviderZDR = pv.ZDR
 				if pm.Upstream == "" && hosted {
 					// A hosted backend knows the model by the key. A remote provider's id
 					// is arbitrary (Groq's "llama-3.3-70b-versatile"), so it must be

@@ -127,6 +127,7 @@ func (c *Config) VirtualModelFor(t VirtualTarget, upstreamID string) (string, Mo
 	m.Proxy = t.ProxyNode
 	if _, pv, ok := c.findProvider(t.Source); ok {
 		m.SessionAffinityHeader = pv.SessionAffinityHeader
+		m.ProviderZDR = pv.ZDR
 	}
 	m.Upstream = upstreamID
 	return ServedName(t.Source, upstreamID), m
