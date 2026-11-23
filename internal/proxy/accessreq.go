@@ -68,6 +68,8 @@ type AccessAsk struct {
 	Expires string `json:"expires,omitempty"`
 	// Mint asks for the permission to mint child keys.
 	Mint *bool `json:"mint,omitempty"`
+	// ZDR marks the key zero data retention (zdr.go); absent = unchanged.
+	ZDR *bool `json:"zdr,omitempty"`
 }
 
 // ValueAddAsk is one value add asked for or granted.
@@ -574,6 +576,9 @@ func (p *Proxy) issueKey(g AccessAsk, now time.Time, disabled bool) (string, err
 	if g.Mint != nil {
 		k.CanMint = *g.Mint
 	}
+	if g.ZDR != nil {
+		k.ZDR = *g.ZDR
+	}
 	if err := p.persistChildKey(k); err != nil {
 		return "", err
 	}
@@ -629,6 +634,9 @@ func (p *Proxy) applyToKey(key string, g AccessAsk, edit ConfigEditor, note stri
 			}
 			k.ExpiresMS = exp
 		}
+		if g.ZDR != nil { // an admin's edit: may turn a subkey's own flag off, never its parent's
+			k.ZDR = *g.ZDR
+		}
 		if k.Parent == "" { // a child runs as its parent: these are the parent's
 			if g.Group != nil {
 				k.Group = *g.Group
@@ -643,7 +651,7 @@ func (p *Proxy) applyToKey(key string, g AccessAsk, edit ConfigEditor, note stri
 	if _, ok := p.config().Keys[key]; !ok {
 		return fmt.Errorf("key %q is neither configured nor minted any more", key)
 	}
-	if g.Models == nil && g.Budgets == nil && g.Mint == nil && g.Group == nil && g.Label == "" {
+	if g.Models == nil && g.Budgets == nil && g.Mint == nil && g.Group == nil && g.Label == "" && g.ZDR == nil {
 		return nil
 	}
 	if g.TTL != "" || g.Expires != "" {
@@ -665,6 +673,9 @@ func (p *Proxy) applyToKey(key string, g AccessAsk, edit ConfigEditor, note stri
 		}
 		if g.Mint != nil {
 			kp.Mint = *g.Mint
+		}
+		if g.ZDR != nil {
+			kp.ZDR = *g.ZDR
 		}
 		if g.Group != nil && *g.Group != "" {
 			kp.Group = *g.Group
@@ -796,6 +807,7 @@ type MintedKeyView struct {
 	Disabled  bool              `json:"disabled" doc:"Switched off by an admin. Kept, with its budgets, until switched back on."`
 	ValueAdds []GrantView       `json:"valueAdds"`
 	Windows   []KeyWindow       `json:"windows"`
+	ZDR       bool              `json:"zdr" doc:"Zero data retention: this key's requests persist no content, by its own flag or its parent's."`
 }
 
 // KeyWindow is one allocation window's live state, flattened for the page.
@@ -840,7 +852,7 @@ func (p *Proxy) MintedKeys() []MintedKeyView {
 			Models: nonNilSelectors(k.models), Budgets: nonNilBudgets(k.budgets), Warnings: p.oversubscription(k.Key),
 			Mint: k.CanMint, Created: time.UnixMilli(k.CreatedMS).UTC().Format(time.RFC3339),
 			Expired: k.expired(now), Disabled: k.Disabled,
-			ValueAdds: grantViews(p.grants.of(k.Key)), Windows: p.keyWindows(k.Key)}
+			ValueAdds: grantViews(p.grants.of(k.Key)), Windows: p.keyWindows(k.Key), ZDR: p.KeyZDR(k.Key)}
 		if k.ExpiresMS > 0 {
 			v.Expires = time.UnixMilli(k.ExpiresMS).UTC().Format(time.RFC3339)
 		}

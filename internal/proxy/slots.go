@@ -54,6 +54,22 @@ func (p *Proxy) swapSlot(ctx context.Context, target *config.ProxyTarget, served
 	if backend.Cmd == "" {
 		return
 	}
+	// The namespace is what the backend IS: a state saved by one command at one
+	// context size is meaningless to another, and must not be found by it.
+	ns := slotcache.Namespace(served, backend.Cmd, backend.MaxTokens)
+	client := &slotcache.Client{BaseURL: strings.TrimRight(target.URL.String(), "/")}
+	// Zero data retention (zdr.go), before the size and shape checks: a small
+	// ZDR request still takes over the slot. The slot is about to hold this request's
+	// conversation, which must never be saved to disk. Save what is there
+	// now (not a ZDR conversation, or it would not be recorded as resident)
+	// and leave the slot recorded as holding nothing to save.
+	if zdrFrom(r.Context()) {
+		if what := p.slots.Vacate(ctx, client, served, ns); what != "" {
+			slog.Info("slot cache", "backend", served, "caller", callerKey, "zdr", true, "detail", what)
+		}
+		return
+	}
+
 	if len(body) < minSlotBytes {
 		return
 	}
@@ -67,10 +83,6 @@ func (p *Proxy) swapSlot(ctx context.Context, target *config.ProxyTarget, served
 	if !ok {
 		return
 	}
-	// The namespace is what the backend IS: a state saved by one command at one
-	// context size is meaningless to another, and must not be found by it.
-	ns := slotcache.Namespace(served, backend.Cmd, backend.MaxTokens)
-	client := &slotcache.Client{BaseURL: strings.TrimRight(target.URL.String(), "/")}
 
 	what, restored := p.slots.Swap(ctx, client, served, ns, key)
 	if what == "" && !restored {

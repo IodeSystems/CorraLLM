@@ -21,7 +21,7 @@ func TestCandidateChainOrder(t *testing.T) {
 	for _, s := range body {
 		bn = append(bn, s.name)
 	}
-	if want := []string{"guard-in", "wire-in", "clamp", "model", "sampling", "align", "wire-out"}; !reflect.DeepEqual(bn, want) {
+	if want := []string{"guard-in", "wire-in", "clamp", "model", "sampling", "align", "wire-out", "zdr"}; !reflect.DeepEqual(bn, want) {
 		t.Errorf("body stages = %v, want %v", bn, want)
 	}
 	// Backend outward. The raw tap is innermost on every path, so it holds

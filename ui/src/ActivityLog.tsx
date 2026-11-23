@@ -132,6 +132,7 @@ const ActivityDetailDoc = graphql(/* GraphQL */ `
           reqBody
           respBody
           respHeaders
+          zdr
         }
       }
     }
@@ -162,6 +163,7 @@ function DetailModal({ id, onClose }: { id: string; onClose: () => void }) {
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         Request detail
         {rec && <Chip size="small" label={rec.status} color={statusColor(rec.status)} />}
+        {rec?.zdr && <Chip size="small" label="ZDR" variant="outlined" />}
         <Box sx={{ flexGrow: 1 }} />
         {rec && (
           <Button
@@ -214,8 +216,8 @@ function DetailModal({ id, onClose }: { id: string; onClose: () => void }) {
               </Box>
             )}
             <Divider />
-            <Payload title="Request" body={rec.reqBody} />
-            <Payload title="Response" body={rec.respBody} />
+            <Payload title="Request" body={rec.zdr ? ZDR_NOT_STORED : rec.reqBody} />
+            <Payload title="Response" body={rec.zdr ? ZDR_NOT_STORED : rec.respBody} />
             {rec.respHeaders && <Payload title="Upstream headers" body={rec.respHeaders} />}
           </Stack>
         )}
@@ -223,6 +225,9 @@ function DetailModal({ id, onClose }: { id: string; onClose: () => void }) {
     </Dialog>
   );
 }
+
+// A zero-data-retention request stores no payload: say so instead of a dash.
+export const ZDR_NOT_STORED = 'not stored (ZDR)'
 
 // Who measured a row's speeds. Empty = the backend's own timings.
 const SPEED_SOURCE: Record<string, string> = {

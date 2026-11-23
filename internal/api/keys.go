@@ -64,6 +64,9 @@ type KeyRow struct {
 	Off bool `json:"off"`
 	// Label is a child key's name, as its parent gave it.
 	Label string `json:"label,omitempty"`
+	// ZDR: the key's requests run under zero data retention, by its own flag
+	// or its parent's.
+	ZDR bool `json:"zdr" doc:"Zero data retention: requests persist no content and run only on ZDR-eligible models."`
 
 	// Requests and LastSeen come from usage and are zero/empty for a configured
 	// key that has never called. Both are needed, not just the count: a key
@@ -137,6 +140,11 @@ func (h *Handlers) Keys(ctx context.Context, in *KeysInput) (*KeysOutput, error)
 			Key: key, Hash: KeyHash(key), Group: group,
 			Weight: g.EffectiveWeight(), Recognized: recognized,
 			Parent: ck.Parent, Label: ck.Label, Off: off,
+		}
+		if h.Proxy != nil {
+			r.ZDR = h.Proxy.KeyZDR(key)
+		} else {
+			r.ZDR = cfg.ResolveCaller(key).ZDR
 		}
 		rows[key] = r
 		return r

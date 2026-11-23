@@ -157,6 +157,7 @@ const ReplayDoc = graphql(/* GraphQL */ `
           served
           path
           reqBody
+          zdr
         }
       }
     }
@@ -1823,7 +1824,13 @@ function ChatPlayground({ model, replayId }: { model: string; replayId?: string 
     let cancelled = false
     void gqlClient.request(ReplayDoc, { id: replayId }).then((d) => {
       if (cancelled) return
-      const raw = d.corrallm.activityDetail?.record?.reqBody
+      const rec = d.corrallm.activityDetail?.record
+      if (rec?.zdr) {
+        // Zero data retention: there is no captured request to load.
+        setInput('Replay unavailable: the request was not stored (ZDR).')
+        return
+      }
+      const raw = rec?.reqBody
       if (!raw) return
       try {
         const body = JSON.parse(raw)

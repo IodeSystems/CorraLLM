@@ -541,6 +541,45 @@ func (m *Manager) Swap(ctx context.Context, c *Client, backendID, namespace, key
 	return "restored", true
 }
 
+// Vacate saves the backend's resident conversation, if any, and records the
+// slot as holding nothing to save. For a request whose conversation must never
+// reach disk (zero data retention): the next Swap finds no resident and saves
+// nothing. It restores nothing. what is a short description, "" when nothing
+// happened.
+func (m *Manager) Vacate(ctx context.Context, c *Client, backendID, namespace string) (what string) {
+	if m == nil || m.Store == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.unsupported[backendID] {
+		return ""
+	}
+	prev := m.resident[backendID]
+	if prev == "" {
+		return ""
+	}
+	delete(m.resident, backendID)
+	if err := m.Store.Prepare(namespace); err != nil {
+		return "store unavailable: " + err.Error()
+	}
+	timeout := m.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
+	_, _, err := c.Save(sctx, m.Slot, name(backendID, namespace, prev))
+	cancel()
+	if err != nil {
+		if isUnsupported(err) {
+			m.unsupported[backendID] = true
+			return "backend cannot save slots"
+		}
+		return "save failed: " + err.Error()
+	}
+	return "saved the outgoing conversation; the zdr one is not saved"
+}
+
 // Forget drops a backend's resident marker — call it when a backend stops, so
 // the next request does not try to save a slot that belongs to a process which
 // no longer exists.

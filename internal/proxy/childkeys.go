@@ -71,7 +71,7 @@ func (c *childRoster) issued(key string) (config.IssuedKey, bool) {
 	}
 	return config.IssuedKey{Parent: k.Parent,
 		Policy: config.KeyPolicy{Group: k.Group, Mint: k.CanMint, Models: k.models,
-			Budgets: k.budgets, Disabled: k.Disabled}}, true
+			Budgets: k.budgets, Disabled: k.Disabled, ZDR: k.ZDR}}, true
 }
 
 func (c *childRoster) get(key string) (childKey, bool) {
@@ -199,6 +199,10 @@ func (p *Proxy) ChildKeys() map[string]ChildKeyInfo {
 	return out
 }
 
+// KeyZDR reports whether key's requests run under zero data retention: its
+// own flag or its parent's (zdr.go).
+func (p *Proxy) KeyZDR(key string) bool { return p.resolveCaller(key).ZDR }
+
 // resolveCaller is config.ResolveCaller, knowing about minted keys.
 func (p *Proxy) resolveCaller(cred string) config.Caller {
 	return p.config().ResolveCallerWith(cred, p.children.issued)
@@ -285,6 +289,9 @@ type childKeyBody struct {
 	// under. Oversubscription is allowed; the parent's own budget stops the
 	// total.
 	Warnings []string `json:"warnings,omitempty"`
+	// ZDR: the key's requests run under zero data retention, by its own flag
+	// or its parent's (zdr.go).
+	ZDR bool `json:"zdr"`
 }
 
 // childKeyInput is what POST and PATCH accept. PATCH replaces each field that
@@ -301,6 +308,9 @@ type childKeyInput struct {
 	TTL      *string            `json:"ttl"`
 	Expires  *string            `json:"expires"`
 	Disabled *bool              `json:"disabled"`
+	// ZDR marks the subkey zero data retention. false is refused while the
+	// parent is ZDR: a subkey cannot turn its parent's off.
+	ZDR *bool `json:"zdr"`
 
 	Limits   *config.LimitSet        `json:"limits"`
 	Patterns *[]config.KeyCredential `json:"credentials"`
@@ -484,6 +494,7 @@ func (p *Proxy) listChildKeys(w http.ResponseWriter, parent string) {
 		"windows":   p.budgetWindows(parent),
 		"valueAdds": grantViews(p.grants.of(parent)),
 		"account":   p.keyAccount(parent, time.Now()),
+		"zdr":       p.KeyZDR(parent),
 	}
 	if w := p.oversubscription(parent); len(w) > 0 {
 		self["warnings"] = w
@@ -554,6 +565,9 @@ func (p *Proxy) createChildKey(w http.ResponseWriter, r *http.Request, parent st
 		k.budgets = *budgets
 	}
 	k.Label = label
+	if in.ZDR != nil {
+		k.ZDR = *in.ZDR
+	}
 	exp, _, err := expiryFrom(in.TTL, in.Expires, time.Now())
 	if err != nil {
 		jsonErr(w, http.StatusBadRequest, err.Error())
@@ -609,6 +623,13 @@ func (p *Proxy) updateChildKey(w http.ResponseWriter, r *http.Request, k childKe
 	}
 	if in.Disabled != nil {
 		k.Disabled = *in.Disabled
+	}
+	if in.ZDR != nil {
+		if !*in.ZDR && p.resolveCaller(k.Parent).ZDR {
+			jsonErr(w, http.StatusBadRequest, "zdr: the parent key runs under zero data retention; its subkeys cannot turn it off")
+			return
+		}
+		k.ZDR = *in.ZDR
 	}
 	k.UpdatedMS = time.Now().UnixMilli()
 	if !p.saveChildKey(w, k) {
@@ -726,7 +747,7 @@ func (p *Proxy) childKeyView(k childKey) childKeyBody {
 	out := childKeyBody{Key: k.Key, Label: k.Label, Models: nonNilSelectors(k.models),
 		Budgets: nonNilBudgets(k.budgets), Disabled: k.Disabled,
 		Created: time.UnixMilli(k.CreatedMS).UTC().Format(time.RFC3339),
-		Windows: p.budgetWindows(k.Key)}
+		Windows: p.budgetWindows(k.Key), ZDR: p.KeyZDR(k.Key)}
 	if k.Parent != "" {
 		out.Warnings = p.oversubscription(k.Parent)
 	}

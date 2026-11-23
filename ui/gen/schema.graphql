@@ -6,8 +6,6 @@ schema {
   mutation: Mutation
 }
 
-directive @export(as: String!) on FIELD
-
 directive @derived(operationId: String) on FIELD_DEFINITION | OBJECT | INPUT_OBJECT | INPUT_FIELD_DEFINITION | ENUM | SCALAR | UNION | INTERFACE | ARGUMENT_DEFINITION
 
 type CorrallmMutationNamespace {
@@ -43,6 +41,10 @@ type CorrallmMutationNamespace {
   pauseExtension(body: corrallm_PauseExtensionInputBodyInput!): corrallm_PauseModelOutputBody @derived(operationId: "pauseExtension")
   pauseModel(body: corrallm_PauseModelInputBodyInput!): corrallm_PauseModelOutputBody @derived(operationId: "pauseModel")
   previewRemoteModels(body: corrallm_RemoteModelsPreviewInputBodyInput!): corrallm_RemoteModelsPreviewOutputBody @derived(operationId: "previewRemoteModels")
+  probeCapability(
+    """Served model name. Must be a remote model."""
+    name: String!
+  ): corrallm_ProbeCapabilityOutputBody @derived(operationId: "probeCapability")
   probeModel(
     """Write what was discovered back onto the model: modalities, slots, context. Off by default — a probe reads unless told to write."""
     apply: Boolean
@@ -430,6 +432,10 @@ type CorrallmV1MutationNamespace {
   pauseExtension(body: corrallm_PauseExtensionInputBodyInput!): corrallm_PauseModelOutputBody @derived(operationId: "pauseExtension")
   pauseModel(body: corrallm_PauseModelInputBodyInput!): corrallm_PauseModelOutputBody @derived(operationId: "pauseModel")
   previewRemoteModels(body: corrallm_RemoteModelsPreviewInputBodyInput!): corrallm_RemoteModelsPreviewOutputBody @derived(operationId: "previewRemoteModels")
+  probeCapability(
+    """Served model name. Must be a remote model."""
+    name: String!
+  ): corrallm_ProbeCapabilityOutputBody @derived(operationId: "probeCapability")
   probeModel(
     """Write what was discovered back onto the model: modalities, slots, context. Off by default — a probe reads unless told to write."""
     apply: Boolean
@@ -962,6 +968,8 @@ type corrallm_ActivityDetailRecord {
   ts: Long!
   """Time to first response byte, milliseconds (0 if no body)."""
   ttfbMs: Long!
+  """The request ran under zero data retention: no payload was stored, only this metadata."""
+  zdr: Boolean!
 }
 
 type corrallm_ActivityRecord {
@@ -1009,6 +1017,8 @@ type corrallm_ActivityRecord {
   ts: Long!
   """Time to first response byte, milliseconds (0 if no body)."""
   ttfbMs: Long!
+  """The request ran under zero data retention: no payload was stored, only this metadata."""
+  zdr: Boolean!
 }
 
 type corrallm_AddLocalServerOutputBody {
@@ -2239,6 +2249,8 @@ type corrallm_KeyGrant {
   """Key expires this long after approval: 48h, 7d."""
   ttl: String
   valueAdds: [corrallm_ValueAdd!]
+  """Zero data retention for every request by the key and its subkeys. Absent = unchanged."""
+  zdr: Boolean
 }
 
 input corrallm_KeyGrantInput {
@@ -2262,6 +2274,8 @@ input corrallm_KeyGrantInput {
   """Key expires this long after approval: 48h, 7d."""
   ttl: String
   valueAdds: [corrallm_ValueAddInput!]
+  """Zero data retention for every request by the key and its subkeys. Absent = unchanged."""
+  zdr: Boolean
 }
 
 type corrallm_KeyLimit {
@@ -2301,6 +2315,8 @@ type corrallm_KeyRow {
   requests: Long!
   """The group's fairshare weight, which is what actually schedules this caller."""
   weight: Long!
+  """Zero data retention: requests persist no content and run only on ZDR-eligible models."""
+  zdr: Boolean!
 }
 
 type corrallm_KeySeries {
@@ -2995,6 +3011,11 @@ type corrallm_PrefillBucketRow {
   rawTps: Float!
   """Mean prefill time per request in this range, seconds."""
   secAvg: Float!
+}
+
+type corrallm_ProbeCapabilityOutputBody {
+  capabilities: JSON!
+  model: String!
 }
 
 type corrallm_ProviderBillingOutputBody {

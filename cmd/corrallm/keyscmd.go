@@ -30,6 +30,7 @@ type keyView struct {
 	Disabled bool                    `json:"disabled"`
 	Windows  map[string][]windowView `json:"windows"`
 	Warnings []string                `json:"warnings"`
+	ZDR      bool                    `json:"zdr"`
 }
 
 type windowView struct {
@@ -46,6 +47,7 @@ type accessFlags struct {
 	models, budgets      []string
 	allModels, noBudgets bool
 	noExpiry             bool
+	zdr                  bool
 }
 
 func (a *accessFlags) bind(cmd *cobra.Command, forSet bool) {
@@ -55,6 +57,7 @@ func (a *accessFlags) bind(cmd *cobra.Command, forSet bool) {
 	f.StringArrayVar(&a.budgets, "budget", nil, "a budget, repeatable: "+budgetSyntax)
 	f.StringVar(&a.ttl, "ttl", "", "expires this long from now: 48h, 7d")
 	f.StringVar(&a.expires, "expires", "", "expiry, RFC 3339")
+	f.BoolVar(&a.zdr, "zdr", false, "zero data retention: no prompt or reply of the subkey's is stored, and only ZDR-eligible models serve it (--zdr=false turns its own off; never its parent's)")
 	if forSet {
 		f.BoolVar(&a.allModels, "all-models", false, "remove the models filter (every model the parent may use)")
 		f.BoolVar(&a.noBudgets, "no-budgets", false, "remove every budget")
@@ -69,6 +72,9 @@ func (a *accessFlags) body(cmd *cobra.Command) (map[string]any, error) {
 	ch := cmd.Flags().Changed
 	if ch("label") {
 		b["label"] = a.label
+	}
+	if ch("zdr") {
+		b["zdr"] = a.zdr
 	}
 	switch {
 	case ch("models") && ch("all-models"):
@@ -156,6 +162,7 @@ func newKeysCmd() *cobra.Command {
 					Windows   map[string][]windowView `json:"windows"`
 					Warnings  []string                `json:"warnings"`
 					Expires   string                  `json:"expires"`
+					ZDR       bool                    `json:"zdr"`
 					ValueAdds []struct {
 						USD, Spent float64
 						Model      string
@@ -169,6 +176,9 @@ func newKeysCmd() *cobra.Command {
 			}
 			w := c.OutOrStdout()
 			fmt.Fprintln(w, "your key")
+			if out.Self.ZDR {
+				fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+			}
 			fmt.Fprintf(w, "  models:  %s\n", modelsText(out.Self.Models))
 			printBudgets(w, out.Self.Budgets, out.Self.Windows)
 			for _, v := range out.Self.ValueAdds {
@@ -194,6 +204,9 @@ func newKeysCmd() *cobra.Command {
 					state = "off"
 				}
 				fmt.Fprintf(w, "\n%s  %s  (%s)\n", k.Key, firstOf(k.Label, "(no label)"), state)
+				if k.ZDR {
+					fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+				}
 				fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
 				printBudgets(w, k.Budgets, k.Windows)
 				if k.Expires != "" {
@@ -233,7 +246,7 @@ func newKeysCmd() *cobra.Command {
 	var sa accessFlags
 	setCmd := &cobra.Command{
 		Use:   "set KEY",
-		Short: "Change a subkey: label, models, budgets, expiry",
+		Short: "Change a subkey: label, models, budgets, expiry, zdr",
 		Long: "Changes only what you pass. A budget may not exceed your own for the same window; one below\n" +
 			"what the subkey already spent is allowed (it is refused until the window turns).\n" +
 			"--budget replaces ALL of the subkey's budgets and --models its\n" +
@@ -380,6 +393,9 @@ func printKey(c *cobra.Command, raw []byte, asJSON, minted bool) error {
 		state = "off"
 	}
 	fmt.Fprintf(w, "  label:   %s (%s)\n", firstOf(k.Label, "(none)"), state)
+	if k.ZDR {
+		fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+	}
 	fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
 	printBudgets(w, k.Budgets, k.Windows)
 	if k.Expires != "" {

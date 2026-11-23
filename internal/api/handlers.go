@@ -233,6 +233,7 @@ type ActivityRecord struct {
 	FinishReason     string  `json:"finishReason" doc:"Why the model stopped: stop (it chose to) | length (it hit a cap and did NOT finish) | tool_calls | content_filter. Empty if the backend reported none or the reply exceeded the capture cap."`
 	QueuedMS         int64   `json:"queuedMs" doc:"Time queued before admission/reject, milliseconds."`
 	RetryAfterMS     int64   `json:"retryAfterMs" doc:"The Retry-After we promised this caller on a 429, milliseconds; 0 when no promise was made. ts + retryAfterMs is when we told them to come back."`
+	ZDR              bool    `json:"zdr" doc:"The request ran under zero data retention: no payload was stored, only this metadata."`
 }
 
 // RecentActivityOutput is the newest-first activity list, one page of it.
@@ -290,6 +291,7 @@ func (h *Handlers) RecentActivity(_ context.Context, in *RecentActivityInput) (*
 			FinishReason:     a.FinishReason,
 			QueuedMS:         a.QueuedMS,
 			RetryAfterMS:     a.RetryAfterMS,
+			ZDR:              a.ZDR,
 		})
 	}
 	return out, nil
@@ -336,7 +338,7 @@ func (h *Handlers) ActivityDetail(ctx context.Context, in *ActivityDetailInput) 
 			PromptPerSec: a.PromptPerSec, PredictedPerSec: a.PredictedPerSec, SpeedSource: a.SpeedSource,
 			CostUSD: a.CostUSD, AudioBytes: a.AudioBytes,
 			Error: a.Error, TTFBMs: a.TTFBMs, FinishReason: a.FinishReason, QueuedMS: a.QueuedMS,
-			RetryAfterMS: a.RetryAfterMS,
+			RetryAfterMS: a.RetryAfterMS, ZDR: a.ZDR,
 		},
 		ReqBody:     a.ReqBody,
 		RespBody:    a.RespBody,

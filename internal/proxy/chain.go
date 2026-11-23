@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 
@@ -44,6 +45,9 @@ import (
 //   - wire-out: chat completions to an `api: anthropic` backend becomes a
 //     Messages body (claudeRequest); a native /v1/messages body loses the
 //     thinking blocks corrallm signed (shim.StripThinking).
+//   - zdr: provider.zdr / provider.data_collection removed for every upstream
+//     but OpenRouter; under zero data retention the provider's own flag set
+//     (OpenRouter provider.zdr, OpenAI store:false). See zdr.go.
 //
 // Native /v1/messages: a /v1/messages request to an `api: anthropic` backend
 // passes through in Anthropic shape. wire-in skips it, so a stage that
@@ -131,6 +135,7 @@ type chainCtx struct {
 	caller config.Caller
 	served string
 	body   []byte // as the previous stage left it
+	zdr    bool   // the request runs under zero data retention (zdr.go)
 
 	guards []config.ActiveGuard // set by guard-in
 
@@ -324,6 +329,19 @@ func candidateChain() ([]BodyStage, writerOrders) {
 				return invalidRequest("anthropic translation: ", err)
 			}
 			c.body = ab
+			return nil
+		}},
+		// Zero data retention (zdr.go): corrallm's provider fields off every
+		// upstream but OpenRouter, and the provider's own ZDR flag on. Last,
+		// so it sees the body in the shape the backend gets.
+		{name: "zdr", applies: func(c *chainCtx) bool {
+			return !strings.HasPrefix(c.r.Header.Get("Content-Type"), "multipart/") &&
+				(c.zdr || bytes.Contains(c.body, []byte(`"provider"`)))
+		}, run: func(c *chainCtx) *stageError {
+			var note string
+			if c.body, note = zdrUpstreamBody(c.body, c.backend, c.zdr); note != "" {
+				c.notes = append(c.notes, note)
+			}
 			return nil
 		}},
 	}

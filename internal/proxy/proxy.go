@@ -1012,6 +1012,15 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 	// who is asking and not only on which model answered: an agentic caller and a
 	// person at a chat window want opposite things from the same model.
 	caller := p.resolveCaller(callerKey(r))
+	// Zero data retention (zdr.go): the key's, or the body's provider
+	// preferences, or inherited from the request a guard call is made for.
+	// From here every row this request writes is metadata only (logReq).
+	zdr := zdrFrom(r.Context()) || caller.ZDR || requestZDR(arrivedBody)
+	if zdr {
+		reqBody = ""
+		r = r.WithContext(withZDR(r.Context()))
+		w.Header().Set(HeaderZDR, "1")
+	}
 	// Which conversation this turn belongs to, for the activity row. The same
 	// key the slot cache restores by, so "this conversation" means one thing
 	// across the box. Into the context rather than threaded through every
@@ -1177,6 +1186,20 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 				Status: http.StatusServiceUnavailable, DwellMS: time.Since(start).Milliseconds(),
 				Error: "no private backend for sensitive request", ReqBody: reqBody})
 			return
+		}
+	}
+	// ZDR (zdr.go): only models that retain nothing. Before access and
+	// budgets for the reason sensitive is: no keep-all fallback, and a lane
+	// skips its other members instead of failing over to them.
+	if zdr {
+		if kept := filterByZDR(cands); len(kept) == 0 {
+			msg := p.writeZDRUnavailable(w, served)
+			p.logReq(r, store.Activity{Served: served, Requested: served, Key: key, Path: r.URL.Path,
+				Status: http.StatusForbidden, DwellMS: time.Since(start).Milliseconds(),
+				Error: "zdr_unavailable: " + msg})
+			return
+		} else {
+			cands = kept
 		}
 	}
 	if kept := filterByCallerAuth(r, cands); len(kept) == 0 {
@@ -1424,7 +1447,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		p.swapSlot(reqCtx, pr.Target, name, backend, key, r, candBody)
 
 		// The candidate stages of the chain (chain.go): this backend's body.
-		c := &chainCtx{p: p, w: w, r: r, caller: caller, served: served, body: candBody, guards: guards,
+		c := &chainCtx{p: p, w: w, r: r, caller: caller, served: served, body: candBody, guards: guards, zdr: zdr,
 			name: name, backend: backend, pr: pr, candBody: candBody, streaming: streaming, image: image, segment: segment, audio: audio,
 			sttReq: sttReq, sttJoin: sttJoin, live: live, cancelReq: cancelReq}
 		if kvAsk != nil && kvAsk.Held.Load() {
@@ -1517,6 +1540,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 			// the reverse proxy, so they are dropped.
 			resp.Header.Del(HeaderRequested)
 			resp.Header.Del(HeaderRequestID)
+			resp.Header.Del(HeaderZDR) // an upstream corrallm's; ours is on w
 			resp.Header.Set(HeaderServed, name)
 			resp.Header.Del(HeaderSlot) // an upstream corrallm's slot is not ours
 			if v := lease.header(); v != "" {
@@ -1773,6 +1797,9 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 			if lw.cut != nil {
 				// The caller got a finished stream, so the row says 200 and why.
 				status, errReason, aborted = http.StatusOK, "loop cut: the model "+lw.cut.String(), false
+				if zdr {
+					errReason = "loop cut: the model " + zdrCutText(lw.cut) // the sample is reply text
+				}
 			}
 		}
 		if aborted && errReason == "" {
@@ -1811,6 +1838,10 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// table, and only the journal said what happened.
 		if errReason == "" && status >= 400 {
 			errReason = upstreamErrorText(sc.buf)
+			if zdr && errReason != "" {
+				// A backend's error may quote the prompt or the reply.
+				errReason = fmt.Sprintf("upstream %d (error text not stored: zdr)", status)
+			}
 		}
 		// Meter the served request and resolve it to $ via the backend's cost
 		// class. Audio routes carry no token usage, so they cost by byte size
@@ -3690,6 +3721,8 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"headers":     []string{"Retry-After", "X-RateLimit-Capacity", "X-RateLimit-InFlight", "X-RateLimit-Waiting"},
 		},
 		"errors": errorContract,
+		// Zero data retention (zdr.go).
+		"zdr": p.zdrContract(),
 		// The long-wait contract for stream:true (ssekeepalive.go).
 		"stream_keepalive": streamKeepAliveContract(p.config().Scheduler),
 		// What corrallm adds to every inference reply (chat, completions,
@@ -3706,6 +3739,7 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 				HeaderTranscodeMS: "Milliseconds corrallm spent converting an audio upload (0 when none was needed).",
 				HeaderSlot:        "The llama.cpp slot the reply runs on, `<instance>/<id_slot>` (split on the last `/`; instance = the backend process, unique across backends and hosts). Only for models with slotAffinity or slotAwareDequeue, and only when the slot is chosen before the reply starts. Informational: no client needs it. With slotAwareDequeue a freed slot goes first to a queued turn whose previous turn ran on it, so a client running many sessions may use it to keep a request queued per slot.",
 				HeaderGroupDenied: "A priority group the credential asked for and did not get; the request was served in the key's own group. Absent otherwise.",
+				HeaderZDR:         "1 when the request ran under zero data retention (see zdr), refusals included. Absent otherwise.",
 			},
 		},
 		// How corrallm tells one conversation from another (activity row,
@@ -3815,6 +3849,12 @@ func (p *Proxy) logReq(r *http.Request, a store.Activity) int64 {
 	}
 	if c, ok := r.Context().Value(conversationCtxKey{}).(conversation); ok {
 		a.Conversation, a.ConversationMessages = c.id, c.messages
+	}
+	// Zero data retention (zdr.go): metadata only, whatever the call site
+	// captured.
+	if zdrFrom(r.Context()) {
+		a.ZDR = true
+		a.ReqBody, a.RespBody, a.RespHeaders = "", "", ""
 	}
 	if n := keepAliveFrom(r).noteFor(a.Status); n != "" {
 		if a.Note != "" {

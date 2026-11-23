@@ -107,6 +107,7 @@ type KeyGrant struct {
 	TTL       string      `json:"ttl,omitempty" required:"false" doc:"Key expires this long after approval: 48h, 7d."`
 	Expires   string      `json:"expires,omitempty" required:"false" doc:"Key expiry, RFC 3339."`
 	Mint      bool        `json:"mint,omitempty" required:"false" doc:"May mint child keys."`
+	ZDR       *bool       `json:"zdr,omitempty" required:"false" doc:"Zero data retention for every request by the key and its subkeys. Absent = unchanged."`
 	// The asked side only: which fields the requester set at all.
 	AskedModels  bool `json:"askedModels,omitempty" required:"false"`
 	AskedBudgets bool `json:"askedBudgets,omitempty" required:"false"`
@@ -127,6 +128,7 @@ func fromAsk(a proxy.AccessAsk) KeyGrant {
 	if a.Mint != nil {
 		g.Mint, g.AskedMint = *a.Mint, true
 	}
+	g.ZDR = a.ZDR
 	for _, v := range a.ValueAdds {
 		g.ValueAdds = append(g.ValueAdds, ValueAdd{USD: v.USD, Model: v.Model, TTL: v.TTL, Expires: v.Expires, Note: v.Note})
 	}
@@ -138,7 +140,7 @@ func (g KeyGrant) toAsk() proxy.AccessAsk {
 	models := nonNil(g.Models)
 	budgets := fromBudgets(g.Budgets)
 	a := proxy.AccessAsk{Label: g.Label, Purpose: g.Purpose, Models: &models, Group: &g.Group,
-		Budgets: &budgets, TTL: g.TTL, Expires: g.Expires, Mint: &g.Mint}
+		Budgets: &budgets, TTL: g.TTL, Expires: g.Expires, Mint: &g.Mint, ZDR: g.ZDR}
 	for _, v := range g.ValueAdds {
 		a.ValueAdds = append(a.ValueAdds, proxy.ValueAddAsk{USD: v.USD, Model: v.Model, TTL: v.TTL, Expires: v.Expires, Note: v.Note})
 	}
