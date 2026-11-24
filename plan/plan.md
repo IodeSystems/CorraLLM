@@ -503,7 +503,7 @@ TTFT p50/p90 4.9/23.0 s vs 6.7/26.1 s; cache hit 77.9 vs 77.7 %; MTP acceptance 
 planned reload for this deploy; (2) 11-20 03:41:10 systemd-oomd killed user@1000 init.scope (memory pressure 72 % > 50 %) → whole user
 manager, corrallm and Swift down; user manager came back 06:52:00 (a sudo at 06:51:56), Swift pid 2055981 up 06:52:14. Swift was down
 03:41-06:52 (3 h 11 min) — not a build fault; no CUDA error, no llama-server crash. Post-outage window 11-20 06:55..13:20: @3+ 104.9,
-decode p50 91.6, 0 5xx. **next:** owner decides on keepWarm/oomd tuning for the 03:41 kill (not build related). Scripts: scratchpad canary/x.py.
+decode p50 91.6, 0 5xx. ✅ 11-24 oomd: cause = aw4 27 G + swap 99.97 % full; oomd picked user@1000 init.scope (corrallm units already had ManagedOOMPreference=omit since 11-05; honoured for memory pressure, same-owner cgroups). Applied: user drop-in ~/.config/systemd/user/init.scope.d/50-oomd-omit.conf (omit) + xattr; verified via systemctl show + xattrs. Open (owner, sudo): oomctl lists NO monitored cgroups since 11-23 → `sudo systemctl restart systemd-oomd`; optional user@1000 Restart=on-failure drop-in; journal full at 4 G (~3 days, llama-server output) → LogLevelMax on corrallm-agent (needs agent restart). Swift PID changes = 48 h non-ECC refresh, not crashes. Scripts: scratchpad canary/x.py.
 Division of work: Claude prepares branches rebased on master, regression tests, repro programs, benchmarks/data tables and a
 per-change review guide; the OWNER reads/understands the code, writes every post in his own words, and submits.
 Chain (one open PR at a time):
