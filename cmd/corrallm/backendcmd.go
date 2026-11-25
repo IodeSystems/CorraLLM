@@ -109,7 +109,7 @@ func restartViaDaemon(ctx context.Context, out io.Writer, st *store.Store, serve
 		_, _ = st.AbandonBackendRestart(id, "the daemon could not be reloaded: "+err.Error(), time.Now())
 		return fmt.Errorf("could not reload the daemon (`corrallm service reload`): %w; nothing was restarted", err)
 	}
-	fmt.Fprintf(out, "restart %d of %s requested (drain up to %s)\n", id, served, drain)
+	_, _ = fmt.Fprintf(out, "restart %d of %s requested (drain up to %s)\n", id, served, drain)
 
 	start := time.Now()
 	last := store.RestartPending
@@ -121,12 +121,12 @@ func restartViaDaemon(ctx context.Context, out io.Writer, st *store.Store, serve
 		if r.State != last {
 			last = r.State
 			if !r.Finished() {
-				fmt.Fprintf(out, "%s: %s\n", r.State, r.Detail)
+				_, _ = fmt.Fprintf(out, "%s: %s\n", r.State, r.Detail)
 			}
 		}
 		switch {
 		case r.State == store.RestartDone:
-			fmt.Fprintf(out, "done: %s\n", r.Detail)
+			_, _ = fmt.Fprintf(out, "done: %s\n", r.Detail)
 			return nil
 		case r.State == store.RestartFailed:
 			return fmt.Errorf("restart failed: %s", r.Detail)

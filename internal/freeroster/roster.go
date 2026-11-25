@@ -116,7 +116,7 @@ func FetchFree(ctx context.Context, hc *http.Client, modelsURL string, headers m
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("models endpoint returned HTTP %d", resp.StatusCode)
 	}
@@ -194,7 +194,7 @@ func FetchCatalog(ctx context.Context, hc *http.Client, modelsURL string, header
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("models endpoint returned HTTP %d", resp.StatusCode)
 	}

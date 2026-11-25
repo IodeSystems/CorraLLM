@@ -194,7 +194,7 @@ func (s *Store) PerfStats(w Window, sl Slice) (rows []PerfStat, total PerfStat, 
 		all.prefill.merge(a.prefill)
 		rows = append(rows, PerfStat{Group: g, TG: dist(a.tg), TP: dist(a.tp), Cache: dist(a.cache), Prefill: a.prefill})
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Group.less(rows[j].Group) })
+	sort.Slice(rows, func(i, j int) bool { return rows[i].less(rows[j].Group) })
 	return rows, PerfStat{TG: dist(all.tg), TP: dist(all.tp), Cache: dist(all.cache), Prefill: all.prefill}, nil
 }
 

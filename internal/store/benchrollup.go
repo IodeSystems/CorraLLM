@@ -86,7 +86,7 @@ ORDER BY c.conversation, a.ts`, fromMS, toMS, model)
 	if err != nil {
 		return 0, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var (
 		n        int
 		total    int64

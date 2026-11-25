@@ -123,7 +123,7 @@ func (t *ToolRunner) stream(ctx context.Context, cli *http.Client, endpoint stri
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		return nil, fmt.Errorf("agent %s: %s", resp.Status, strings.TrimSpace(string(b)))

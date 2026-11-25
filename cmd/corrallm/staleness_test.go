@@ -158,7 +158,7 @@ func TestModuleRootAboveIsEmptyOutsideAModule(t *testing.T) {
 	if err := os.MkdirAll(sandbox, 0o755); err != nil {
 		t.Fatalf("cannot create sandbox under /var/tmp: %v", err)
 	}
-	t.Cleanup(func() { os.RemoveAll(sandbox) })
+	t.Cleanup(func() { _ = os.RemoveAll(sandbox) })
 	exe := filepath.Join(sandbox, "corrallm")
 	if err := os.WriteFile(exe, []byte("#!/bin/true\n"), 0o700); err != nil {
 		t.Fatal(err)

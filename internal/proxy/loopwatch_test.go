@@ -41,12 +41,12 @@ func loopRigFor(t *testing.T, global, perModel *config.LoopDetection, max int) (
 			if r.Context().Err() != nil {
 				return
 			}
-			fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":%q}}]}\n\n", loopSentence(i))
+			_, _ = fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":%q}}]}\n\n", loopSentence(i))
 			fl.Flush()
 			sent.Store(int64(i + 1))
 			time.Sleep(time.Millisecond)
 		}
-		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 		fl.Flush()
 	}))
 	t.Cleanup(up.Close)
@@ -81,7 +81,7 @@ func fixedBackend(t *testing.T, contentType, body string) string {
 	t.Helper()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", contentType)
-		fmt.Fprint(w, body)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	t.Cleanup(up.Close)
 	return mountLoopProxy(t, up.URL, &config.LoopDetection{}, nil)
@@ -96,7 +96,7 @@ func streamChat(t *testing.T, url string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	return string(b)
 }
@@ -238,7 +238,7 @@ func TestALoopingConvertedMessagesStreamIsCut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	out := string(b)
 	if resp.StatusCode != http.StatusOK {

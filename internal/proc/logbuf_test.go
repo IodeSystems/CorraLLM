@@ -64,7 +64,7 @@ func TestLogBufferKVSizeFirstOccurrenceWins(t *testing.T) {
 func TestLogBufferRingTrim(t *testing.T) {
 	b := newLogBuffer(3)
 	for i := 0; i < 10; i++ {
-		_, _ = b.Write([]byte(fmt.Sprintf("line %d\n", i)))
+		_, _ = fmt.Fprintf(b, "line %d\n", i)
 	}
 	lines := b.Lines()
 	if len(lines) != 3 {

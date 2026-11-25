@@ -104,7 +104,7 @@ func TestPython_ReadFileIsJailed(t *testing.T) {
 	ws := t.TempDir()
 	secret := filepath.Join(filepath.Dir(ws), "secret.txt")
 	_ = os.WriteFile(secret, []byte("TOPSECRET"), 0o644)
-	defer os.Remove(secret)
+	defer func() { _ = os.Remove(secret) }()
 	r := runPy(t, `
 leaked = read_file("../secret.txt")
 if "TOPSECRET" in leaked: fail("escaped the workspace")

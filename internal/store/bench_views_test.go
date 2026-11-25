@@ -37,7 +37,7 @@ func TestBenchRuns_IndexesRunsWithoutArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	seedViews(t, s)
 
 	runs, err := s.BenchRuns(ctx, 0)
@@ -93,7 +93,7 @@ func TestBenchProbeResultsForRun_ReturnsEveryModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	seedViews(t, s)
 
 	rows, err := s.BenchProbeResultsForRun(ctx, "r1")
@@ -135,7 +135,7 @@ func TestBenchProbeHistory_SpansModelsAndRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	seedViews(t, s)
 
 	rows, err := s.BenchProbeHistory(ctx, "p1", 0)
@@ -170,7 +170,7 @@ func TestBenchProbeHistory_LimitIsApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	seedViews(t, s)
 
 	rows, err := s.BenchProbeHistory(ctx, "p1", 2)

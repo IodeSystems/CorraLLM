@@ -232,11 +232,11 @@ func newRequestCmd() *cobra.Command {
 			if cf.json {
 				printJSON(c.OutOrStdout(), raw)
 			} else if !a.wait {
-				fmt.Fprintln(c.OutOrStdout(), out.ID)
+				_, _ = fmt.Fprintln(c.OutOrStdout(), out.ID)
 			}
-			fmt.Fprintf(c.ErrOrStderr(), "filed %s (pending); saved to %s\n", out.ID, filepath.Join(requestsDir(home), out.ID+".json"))
+			_, _ = fmt.Fprintf(c.ErrOrStderr(), "filed %s (pending); saved to %s\n", out.ID, filepath.Join(requestsDir(home), out.ID+".json"))
 			if !a.wait {
-				fmt.Fprintf(c.ErrOrStderr(), "check with: corrallm request status %s [--wait]\n", out.ID)
+				_, _ = fmt.Fprintf(c.ErrOrStderr(), "check with: corrallm request status %s [--wait]\n", out.ID)
 				return nil
 			}
 			return waitFor(c, home, r, a.interval, cf.json)
@@ -288,7 +288,7 @@ func newRequestCmd() *cobra.Command {
 				rs = append(rs, r)
 			}
 			if len(rs) == 0 {
-				fmt.Fprintf(c.ErrOrStderr(), "no saved requests in %s\n", requestsDir(home))
+				_, _ = fmt.Fprintf(c.ErrOrStderr(), "no saved requests in %s\n", requestsDir(home))
 				return nil
 			}
 			for _, r := range rs {
@@ -301,7 +301,7 @@ func newRequestCmd() *cobra.Command {
 				if r.Status == "pending" {
 					var err error
 					if r, err = pollRequest(home, r); err != nil {
-						fmt.Fprintf(c.ErrOrStderr(), "%s: %v\n", r.ID, err)
+						_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: %v\n", r.ID, err)
 					}
 				}
 				printRequest(c.OutOrStdout(), r)
@@ -345,13 +345,13 @@ func waitFor(c *cobra.Command, home string, r savedRequest, every time.Duration,
 	said := false
 	for r.Status == "pending" {
 		if !said {
-			fmt.Fprintf(c.ErrOrStderr(), "waiting for a decision on %s (Ctrl-C is safe: resume with corrallm request status %s --wait)\n", r.ID, r.ID)
+			_, _ = fmt.Fprintf(c.ErrOrStderr(), "waiting for a decision on %s (Ctrl-C is safe: resume with corrallm request status %s --wait)\n", r.ID, r.ID)
 			said = true
 		}
 		time.Sleep(every)
 		var err error
 		if r, err = pollRequest(home, r); err != nil {
-			fmt.Fprintf(c.ErrOrStderr(), "%s: %v (retrying)\n", r.ID, err)
+			_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: %v (retrying)\n", r.ID, err)
 		}
 	}
 	if asJSON {
@@ -365,14 +365,14 @@ func waitFor(c *cobra.Command, home string, r savedRequest, every time.Duration,
 		return fmt.Errorf("%s was approved, but the key was already collected; it is not saved in %s", r.ID, requestsDir(home))
 	case r.Kind == "new":
 		if !asJSON {
-			fmt.Fprintln(c.OutOrStdout(), r.Key)
+			_, _ = fmt.Fprintln(c.OutOrStdout(), r.Key)
 		}
-		fmt.Fprintf(c.ErrOrStderr(), "%s approved; the key is also saved in %s\n", r.ID, filepath.Join(requestsDir(home), r.ID+".json"))
+		_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s approved; the key is also saved in %s\n", r.ID, filepath.Join(requestsDir(home), r.ID+".json"))
 	default:
 		if !asJSON {
-			fmt.Fprintln(c.OutOrStdout(), "approved")
+			_, _ = fmt.Fprintln(c.OutOrStdout(), "approved")
 		}
-		fmt.Fprintf(c.ErrOrStderr(), "%s approved%s\n", r.ID, grantedWords(r.Granted))
+		_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s approved%s\n", r.ID, grantedWords(r.Granted))
 	}
 	return nil
 }
@@ -389,7 +389,7 @@ func printRequest(w io.Writer, r savedRequest) {
 	if r.Key != "" {
 		line += "  key: " + r.Key
 	}
-	fmt.Fprintln(w, line+grantedWords(r.Granted))
+	_, _ = fmt.Fprintln(w, line+grantedWords(r.Granted))
 }
 
 // grantedWords summarizes what an approval granted.

@@ -255,7 +255,7 @@ func (m *messagesWriter) note(b []byte) {
 	}
 	for _, line := range bytes.Split(m.line[:i], []byte("\n")) {
 		data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
-		if !ok || !(bytes.Contains(data, []byte(`"loop"`)) || bytes.Contains(data, []byte(`"guardrail"`))) {
+		if !ok || (!bytes.Contains(data, []byte(`"loop"`)) && !bytes.Contains(data, []byte(`"guardrail"`))) {
 			continue
 		}
 		var c struct {

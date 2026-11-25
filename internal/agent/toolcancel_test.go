@@ -75,7 +75,7 @@ func TestToolRun_CancelledWhenThePrimaryHangsUp(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the recipe never reached the remote")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	cancel() // the primary goes away
 	<-errc
@@ -113,7 +113,7 @@ func TestToolRun_CancelledWhenTheAgentShutsDown(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the recipe never reached the remote")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	start := time.Now()
 	a.Shutdown()

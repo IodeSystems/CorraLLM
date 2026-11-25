@@ -39,7 +39,7 @@ func newAuthCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				defer db.Close()
+				defer func() { _ = db.Close() }()
 				return setAdminToken(cmd.Context(), src, want, cmd.OutOrStdout())
 			},
 		})
@@ -53,7 +53,7 @@ func newAuthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			return adminTokenStatus(cmd.Context(), db, cmd.OutOrStdout())
 		},
 	})
@@ -78,7 +78,7 @@ func setAdminToken(ctx context.Context, src *configdb.Source, v string, out io.W
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "admin token %s — `corrallm service reload` to apply it to a running daemon\n", v)
+	_, _ = fmt.Fprintf(out, "admin token %s — `corrallm service reload` to apply it to a running daemon\n", v)
 	return nil
 }
 
@@ -88,9 +88,9 @@ func adminTokenStatus(ctx context.Context, db *sql.DB, out io.Writer) error {
 		return err
 	}
 	if c.Auth.AdminTokenOn() {
-		fmt.Fprintln(out, config.AdminTokenEnabled)
+		_, _ = fmt.Fprintln(out, config.AdminTokenEnabled)
 	} else {
-		fmt.Fprintln(out, config.AdminTokenDisabled)
+		_, _ = fmt.Fprintln(out, config.AdminTokenDisabled)
 	}
 	return nil
 }

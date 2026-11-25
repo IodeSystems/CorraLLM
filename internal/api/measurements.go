@@ -748,8 +748,7 @@ func (h *Handlers) BenchCapabilityMatrix(ctx context.Context, _ *struct{}) (*Ben
 	}
 
 	type acc struct {
-		view  BenchCapabilityModelView
-		order int
+		view BenchCapabilityModelView
 	}
 	byCap := map[string]map[string]*acc{}
 	var capOrder []string

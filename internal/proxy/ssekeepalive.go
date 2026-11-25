@@ -359,9 +359,9 @@ func keepAliveErrorEvent(status int, body []byte, retryAfter string) []byte {
 func streamKeepAliveContract(sc config.SchedulerConfig) map[string]any {
 	after, every := sc.StreamKeepAlive()
 	return map[string]any{
-		"enabled":         after > 0,
-		"routes":          []string{"/v1/chat/completions", "/v1/completions"},
-		"commit_after_s":  after.Seconds(),
+		"enabled":           after > 0,
+		"routes":            []string{"/v1/chat/completions", "/v1/completions"},
+		"commit_after_s":    after.Seconds(),
 		"keepalive_every_s": every.Seconds(),
 		"description": "A stream:true request still waiting for a backend (queue or cold load) after commit_after_s gets HTTP 200 with text/event-stream headers at once, then an SSE comment line (`: queued`, `: loading` or `: processing`) every keepalive_every_s seconds until the model's stream starts; then the stream is proxied as usual. " +
 			"Refusals before that point (auth, permission, budget, validation, a queue refusal or timeout inside the window) keep their normal status codes and Retry-After. " +

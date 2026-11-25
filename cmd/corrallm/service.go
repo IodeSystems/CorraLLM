@@ -149,15 +149,15 @@ func newServiceInstallCmd() *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "wrote %s\n", path)
-			fmt.Fprintf(out, "  exec   %s\n", execBin)
+			_, _ = fmt.Fprintf(out, "wrote %s\n", path)
+			_, _ = fmt.Fprintf(out, "  exec   %s\n", execBin)
 			if cfgPath != "" {
-				fmt.Fprintf(out, "  config %s (validated before each start)\n", cfgPath)
+				_, _ = fmt.Fprintf(out, "  config %s (validated before each start)\n", cfgPath)
 			}
-			fmt.Fprintf(out, "  serve  %s\n", strings.Join(args, " "))
+			_, _ = fmt.Fprintf(out, "  serve  %s\n", strings.Join(args, " "))
 
 			if !hasUserSystemd() {
-				fmt.Fprintf(out, "\nNOTE: no user systemd is reachable here, so the unit was written but not loaded.\n")
+				_, _ = fmt.Fprintf(out, "\nNOTE: no user systemd is reachable here, so the unit was written but not loaded.\n")
 				return nil
 			}
 			if err := systemctl("daemon-reload").Run(); err != nil {
@@ -167,13 +167,13 @@ func newServiceInstallCmd() *cobra.Command {
 				if err := systemctl("enable", u.UnitFileName()).Run(); err != nil {
 					return fmt.Errorf("enable: %w", err)
 				}
-				fmt.Fprintf(out, "enabled at login\n")
+				_, _ = fmt.Fprintf(out, "enabled at login\n")
 			}
 			if start {
 				if err := systemctl("restart", u.UnitFileName()).Run(); err != nil {
 					return fmt.Errorf("start: %w", err)
 				}
-				fmt.Fprintf(out, "started\n")
+				_, _ = fmt.Fprintf(out, "started\n")
 			}
 			return nil
 		},
@@ -230,7 +230,7 @@ func newServiceUninstallCmd() *cobra.Command {
 			if hasUserSystemd() {
 				_ = systemctl("daemon-reload").Run()
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "removed %s\n", p)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "removed %s\n", p)
 			return nil
 		},
 	}
@@ -314,13 +314,13 @@ func eachUnit(c *cobra.Command, sel *unitSel, fn func(u service.Installed) error
 	var failed []string
 	for _, u := range units {
 		if len(units) > 1 {
-			fmt.Fprintf(c.OutOrStdout(), "== %s\n", u.Name)
+			_, _ = fmt.Fprintf(c.OutOrStdout(), "== %s\n", u.Name)
 		}
 		if err := fn(u); err != nil {
 			if len(units) == 1 {
 				return err
 			}
-			fmt.Fprintf(c.ErrOrStderr(), "%s: %v\n", u.Name, err)
+			_, _ = fmt.Fprintf(c.ErrOrStderr(), "%s: %v\n", u.Name, err)
 			failed = append(failed, u.Name)
 		}
 	}
@@ -400,7 +400,7 @@ func newServiceCtlCmds() []*cobra.Command {
 						}
 						// Bounded: validate opens the database the running server
 						// holds, and a server wedged on it would hold this too.
-						fmt.Fprintf(cmd.OutOrStdout(), "validating %s\n", cfg)
+						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "validating %s\n", cfg)
 						ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 						defer cancel()
 						v := exec.CommandContext(ctx, self, "validate", "--config", cfg)
@@ -415,7 +415,7 @@ func newServiceCtlCmds() []*cobra.Command {
 						}
 					}
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "restarting %s (a server drains in-flight requests first: up to 90s)\n", u.Name)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "restarting %s (a server drains in-flight requests first: up to 90s)\n", u.Name)
 				if useLaunchd() {
 					return launchdCtl("restart", u.Name)
 				}
@@ -477,7 +477,7 @@ func newServiceUpgradeCmd() *cobra.Command {
 			if err := sendUpgrade(pid); err != nil {
 				return fmt.Errorf("signal pid %d: %w", pid, err)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "asked pid %d to hand over; waiting for its successor\n", pid)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "asked pid %d to hand over; waiting for its successor\n", pid)
 			for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 				var st handoffStatus
 				found := false
@@ -491,7 +491,7 @@ func newServiceUpgradeCmd() *cobra.Command {
 				if !found {
 					if viaUnit {
 						if now := unitPID(); now != 0 && now != pid {
-							fmt.Fprintf(cmd.OutOrStdout(), "handed over: pid %d -> %d (systemd's main pid moved)\n", pid, now)
+							_, _ = fmt.Fprintf(cmd.OutOrStdout(), "handed over: pid %d -> %d (systemd's main pid moved)\n", pid, now)
 							return nil
 						}
 					}
@@ -501,13 +501,13 @@ func newServiceUpgradeCmd() *cobra.Command {
 					// Exit 3 when the NEW BINARY is the problem: a caller that
 					// would fall back to a restart (bin/deploy) must not restart
 					// onto a binary that does not start. Any other failure is 1.
-					fmt.Fprintf(cmd.ErrOrStderr(), "handoff failed; pid %d is still serving: %s\n", pid, st.Error)
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "handoff failed; pid %d is still serving: %s\n", pid, st.Error)
 					if strings.HasPrefix(st.Error, "handoff: successor") {
 						os.Exit(3)
 					}
 					return fmt.Errorf("handoff failed; pid %d is still serving", pid)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "handed over: pid %d -> %d; the old process exits once its requests finish\n", pid, st.To)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "handed over: pid %d -> %d; the old process exits once its requests finish\n", pid, st.To)
 				return nil
 			}
 			return fmt.Errorf("no handoff result from pid %d within %s (looked in %s)", pid, timeout,

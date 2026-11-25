@@ -51,7 +51,7 @@ func newClosingBackend(t *testing.T) *closingBackend {
 }
 
 func (b *closingBackend) serve(c net.Conn) {
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	br := bufio.NewReader(c)
 	answeredChat := false
 	for {

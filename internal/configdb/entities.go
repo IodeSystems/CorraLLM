@@ -119,7 +119,7 @@ func readServers(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	maps := map[string]map[string]any{}
 	for rows.Next() {
@@ -154,7 +154,7 @@ func readServers(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer prows.Close()
+	defer func() { _ = prows.Close() }()
 	for prows.Next() {
 		var server, pool, size, reserve string
 		if err := prows.Scan(&server, &pool, &size, &reserve); err != nil {
@@ -189,7 +189,7 @@ func readServers(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer drows.Close()
+	defer func() { _ = drows.Close() }()
 	for drows.Next() {
 		var server, pool, selector string
 		if err := drows.Scan(&server, &pool, &selector); err != nil {
@@ -228,7 +228,7 @@ func attachRest(ctx context.Context, db querier, prefix string, maps map[string]
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {

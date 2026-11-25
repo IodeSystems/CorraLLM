@@ -78,7 +78,7 @@ func Revisions(ctx context.Context, db *sql.DB, limit int) ([]Revision, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Revision
 	for rows.Next() {
 		var r Revision

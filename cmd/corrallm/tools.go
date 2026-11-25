@@ -78,7 +78,7 @@ func newToolsListCmd() *cobra.Command {
 				return err
 			}
 			if len(cfg.Tools) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no tools declared (add a top-level `tools:` block)")
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no tools declared (add a top-level `tools:` block)")
 				return nil
 			}
 			states := reg.SurveyAll(context.Background())
@@ -98,7 +98,7 @@ func newToolsListCmd() *cobra.Command {
 
 func printToolStates(w io.Writer, states []toolchain.State) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "TOOL\tHOST\tVERSION\tSOURCE\tDRIFT\tDETAIL")
+	_, _ = fmt.Fprintln(tw, "TOOL\tHOST\tVERSION\tSOURCE\tDRIFT\tDETAIL")
 	for _, s := range states {
 		version, source, drift, detail := "-", "-", "-", ""
 		switch {
@@ -148,7 +148,7 @@ func printToolStates(w io.Writer, states []toolchain.State) {
 		if s.Adopted {
 			detail = "adopted: " + detail
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Tool, s.Host, version, source, drift, detail)
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Tool, s.Host, version, source, drift, detail)
 	}
 	_ = tw.Flush()
 }
@@ -184,18 +184,18 @@ func newToolsPreflightCmd() *cobra.Command {
 			if !pf.OK {
 				status = "BLOCKED"
 			}
-			fmt.Fprintf(out, "%s on %s: %s\n", args[0], host, status)
+			_, _ = fmt.Fprintf(out, "%s on %s: %s\n", args[0], host, status)
 			if !pf.Runnable {
-				fmt.Fprintf(out, "  runnable here: NO\n")
+				_, _ = fmt.Fprintf(out, "  runnable here: NO\n")
 			}
 			for _, m := range pf.Missing {
-				fmt.Fprintf(out, "  missing: %s\n", m)
+				_, _ = fmt.Fprintf(out, "  missing: %s\n", m)
 			}
 			for _, n := range pf.Notes {
-				fmt.Fprintf(out, "  note:    %s\n", n)
+				_, _ = fmt.Fprintf(out, "  note:    %s\n", n)
 			}
 			for _, c := range pf.Commands {
-				fmt.Fprintf(out, "  fix:     %s\n", c)
+				_, _ = fmt.Fprintf(out, "  fix:     %s\n", c)
 			}
 			return nil
 		},
@@ -239,17 +239,17 @@ func newToolsBuildCmd() *cobra.Command {
 				progress = cmd.ErrOrStderr()
 			}
 
-			fmt.Fprintf(out, "building %s on %s — this takes a while; ^C is safe (the compile keeps going)\n", args[0], host)
+			_, _ = fmt.Fprintf(out, "building %s on %s — this takes a while; ^C is safe (the compile keeps going)\n", args[0], host)
 			res, err := reg.Build(cmd.Context(), args[0], host, force, progress)
 			if err != nil {
 				return err
 			}
 			if res.Skipped {
-				fmt.Fprintf(out, "%s on %s: already current at %s (use --force to rebuild)\n", args[0], host, res.Stamp)
+				_, _ = fmt.Fprintf(out, "%s on %s: already current at %s (use --force to rebuild)\n", args[0], host, res.Stamp)
 				return nil
 			}
-			fmt.Fprintf(out, "%s on %s: built %s in %ds\n", args[0], host, res.Version, res.Seconds)
-			fmt.Fprintf(out, "  stamp: %s\n", res.Stamp)
+			_, _ = fmt.Fprintf(out, "%s on %s: built %s in %ds\n", args[0], host, res.Version, res.Seconds)
+			_, _ = fmt.Fprintf(out, "  stamp: %s\n", res.Stamp)
 			return nil
 		},
 	}
@@ -302,14 +302,14 @@ func newToolsBuildsCmd() *cobra.Command {
 			if !res.Versioned {
 				// Not an error: this is what every prefix looks like until the
 				// first build after versioned installs landed.
-				fmt.Fprintf(out, "%s on %s: not versioned yet — the current install becomes a build on the next `tools build`\n", args[0], host)
+				_, _ = fmt.Fprintf(out, "%s on %s: not versioned yet — the current install becomes a build on the next `tools build`\n", args[0], host)
 			}
 			if len(res.Builds) == 0 {
-				fmt.Fprintf(out, "no builds recorded on %s\n", host)
+				_, _ = fmt.Fprintf(out, "no builds recorded on %s\n", host)
 				return nil
 			}
 			tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "\tID\tBUILT\tHEAD")
+			_, _ = fmt.Fprintln(tw, "\tID\tBUILT\tHEAD")
 			for _, b := range res.Builds {
 				mark := " "
 				if b.Active {
@@ -326,12 +326,12 @@ func newToolsBuildsCmd() *cobra.Command {
 				if head == "" {
 					head = "-"
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", mark, b.ID, built, head)
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", mark, b.ID, built, head)
 			}
 			if err := tw.Flush(); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "* = active; keeping the newest %d\n", res.Keep)
+			_, _ = fmt.Fprintf(out, "* = active; keeping the newest %d\n", res.Keep)
 			return nil
 		},
 	}
@@ -368,10 +368,10 @@ func newToolsActivateCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if res.Previous == res.Active {
-				fmt.Fprintf(out, "%s on %s: already at %s\n", args[0], host, res.Active)
+				_, _ = fmt.Fprintf(out, "%s on %s: already at %s\n", args[0], host, res.Active)
 				return nil
 			}
-			fmt.Fprintf(out, "%s on %s: %s -> %s (takes effect on the next spawn)\n",
+			_, _ = fmt.Fprintf(out, "%s on %s: %s -> %s (takes effect on the next spawn)\n",
 				args[0], host, orDash(res.Previous), res.Active)
 			return nil
 		},
@@ -413,10 +413,10 @@ func newToolsInstallDepsCmd() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			for _, c := range res.Ran {
-				fmt.Fprintf(out, "ran: %s\n", c)
+				_, _ = fmt.Fprintf(out, "ran: %s\n", c)
 			}
 			if res.OK {
-				fmt.Fprintf(out, "%s on %s: dependencies satisfied\n", args[0], host)
+				_, _ = fmt.Fprintf(out, "%s on %s: dependencies satisfied\n", args[0], host)
 				return nil
 			}
 			return fmt.Errorf("%s", res.Error)
@@ -453,7 +453,7 @@ func newToolsResolveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "${tool:%s} on %s -> %s\n", args[0], host, dir)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "${tool:%s} on %s -> %s\n", args[0], host, dir)
 			return nil
 		},
 	}
@@ -468,7 +468,7 @@ func newToolsRecipesCmd() *cobra.Command {
 		Short: "List the tool recipes built into this binary",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			for _, n := range recipes.Names() {
-				fmt.Fprintln(cmd.OutOrStdout(), n)
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), n)
 			}
 			return nil
 		},

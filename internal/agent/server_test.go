@@ -37,7 +37,7 @@ func do(t *testing.T, srv *httptest.Server, method, path, token, body string) (*
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(resp.Body)
 	return resp, buf.String()
@@ -70,7 +70,7 @@ func TestAgent_RejectsUnknownProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400 for an unknown protocol", resp.StatusCode)
 	}

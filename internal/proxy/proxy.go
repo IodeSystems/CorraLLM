@@ -3947,7 +3947,7 @@ func (p *Proxy) admit(ctx context.Context, name string, backend config.Model, gr
 	}
 	// A provider that sets its own queue is waited on; a group that spills
 	// still moves on to its fallback instead.
-	if queues && !(gs.Spill || gs.FallThrough || gs.Then == "spill" || gs.Then == "fallThrough") {
+	if queues && !gs.Spill && !gs.FallThrough && gs.Then != "spill" && gs.Then != "fallThrough" {
 		gs.Queue, gs.Reject = true, false
 	}
 	gateRelease, _, err := p.sched.Admit(ctx, key, backend.Type, capacity, group, weight, false, gs)

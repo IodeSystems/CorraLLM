@@ -29,7 +29,7 @@ func spendDB(ctx context.Context) (*config.Config, *store.Store, func(), error) 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	cfg, err := src.Load(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -48,7 +48,7 @@ func spendReload(cmd *cobra.Command) {
 		err = exec.Command(self, "service", "reload", "--name", "corrallm").Run()
 	}
 	if err != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "stored; the daemon has not read it: run `corrallm service reload`")
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "stored; the daemon has not read it: run `corrallm service reload`")
 	}
 }
 
@@ -111,7 +111,7 @@ func printSpend(cmd *cobra.Command, cfg *config.Config, st *store.Store, asJSON 
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
 		return nil
 	}
 	_, err = fmt.Fprint(cmd.OutOrStdout(), spendText(rep))
@@ -295,8 +295,8 @@ func newSpendTokenCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\n", tok)
-			fmt.Fprintf(cmd.ErrOrStderr(), "token %d; it is not shown again\n", id)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", tok)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "token %d; it is not shown again\n", id)
 			return nil
 		},
 	}
@@ -327,7 +327,7 @@ func newSpendTokenCmd() *cobra.Command {
 				case t.ExpiresMS != 0:
 					state = "expires " + day(t.ExpiresMS)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%d\t%s\t%s\n", t.ID, state, t.Label)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d\t%s\t%s\n", t.ID, state, t.Label)
 			}
 			return nil
 		},
@@ -353,7 +353,7 @@ func newSpendTokenCmd() *cobra.Command {
 			if !ok {
 				return fmt.Errorf("no live cost token %d", id)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "revoked %d\n", id)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "revoked %d\n", id)
 			return nil
 		},
 	}

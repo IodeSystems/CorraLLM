@@ -2849,37 +2849,6 @@ func (c *Config) Finalize() error {
 	return c.Validate()
 }
 
-// mergeMap copies src into *dst for keys *dst does not already hold — dst is
-// the stronger side and keeps what it has.
-func mergeMap[V any](dst *map[string]V, src map[string]V) {
-	if len(src) == 0 {
-		return
-	}
-	if *dst == nil {
-		*dst = make(map[string]V, len(src))
-	}
-	for k, v := range src {
-		if _, exists := (*dst)[k]; exists {
-			continue
-		}
-		(*dst)[k] = v
-	}
-}
-
-// overwriteMap copies src into *dst, src winning — used between includes, where
-// the later file is the stronger side.
-func overwriteMap[V any](dst *map[string]V, src map[string]V) {
-	if len(src) == 0 {
-		return
-	}
-	if *dst == nil {
-		*dst = make(map[string]V, len(src))
-	}
-	for k, v := range src {
-		(*dst)[k] = v
-	}
-}
-
 // resolveExtensions copies each extension's lifecycle fields onto the models it
 // provides, so everything downstream sees an ordinary spawned model. Sharing is
 // expressed by ProcKey, not by these fields.
@@ -3357,26 +3326,24 @@ func (c *Config) Validate() error {
 				return err
 			}
 		}
-		if m.Server != "" && m.Cmd != "" {
-			// NO ramUsage REQUIREMENT. It used to be mandatory on a host that
-			// could not measure per-process memory, because "reserve the whole
-			// pool, then measure" never reached the measuring part there and the
-			// server silently became one-model-at-a-time.
-			//
-			// That was a workaround for a missing implementation, not a rule
-			// worth keeping. Unified-memory hosts CAN attribute memory to a
-			// process group — the resident set is the footprint — so the
-			// measure-and-govern path works there like everywhere else, and
-			// sampleVRAMPeak records the MAXIMUM observed rather than a spot
-			// reading, which is what catches a backend that loads and frees an
-			// mmproj mid-life.
-			//
-			// Requiring a hand-written number bought nothing that measurement
-			// does not do better: every declaration observed in this config was
-			// wrong (16GB declared against 33.7GB measured; 16GB against 23GB on
-			// bonsai), and a wrong declaration is worse than an absent one
-			// because absence is honest and triggers the conservative path.
-		}
+		// NO ramUsage REQUIREMENT. It used to be mandatory on a host that
+		// could not measure per-process memory, because "reserve the whole
+		// pool, then measure" never reached the measuring part there and the
+		// server silently became one-model-at-a-time.
+		//
+		// That was a workaround for a missing implementation, not a rule
+		// worth keeping. Unified-memory hosts CAN attribute memory to a
+		// process group — the resident set is the footprint — so the
+		// measure-and-govern path works there like everywhere else, and
+		// sampleVRAMPeak records the MAXIMUM observed rather than a spot
+		// reading, which is what catches a backend that loads and frees an
+		// mmproj mid-life.
+		//
+		// Requiring a hand-written number bought nothing that measurement
+		// does not do better: every declaration observed in this config was
+		// wrong (16GB declared against 33.7GB measured; 16GB against 23GB on
+		// bonsai), and a wrong declaration is worse than an absent one
+		// because absence is honest and triggers the conservative path.
 		if m.Server != "" {
 			srv, ok := c.Servers[m.Server]
 			if !ok {

@@ -176,7 +176,7 @@ func WriteRunsJSONL(path string, rows []Row) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for _, r := range rows {
 		if err := enc.Encode(r); err != nil {
@@ -298,7 +298,7 @@ func WriteSummaryCSV(path string, rows []Row, judge map[string]JudgeScores) erro
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w := csv.NewWriter(f)
 	if err := w.Write(summaryHeader); err != nil {
 		return err
@@ -511,7 +511,7 @@ func AppendJudgeSection(path, judgeModel string, jrows []JudgeRow) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = f.WriteString(b.String())
 	return err
 }

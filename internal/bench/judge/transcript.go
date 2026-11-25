@@ -36,7 +36,7 @@ func WriteTranscript(path string, entries []TranscriptEntry) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for _, e := range entries {
 		if err := enc.Encode(e); err != nil {
@@ -56,7 +56,7 @@ func ReadTranscript(path string) (entries []TranscriptEntry, ok bool, err error)
 		}
 		return nil, false, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {

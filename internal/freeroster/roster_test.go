@@ -14,7 +14,7 @@ func TestFetchFree(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
-		w.Write([]byte(`{"data":[
+		_, _ = w.Write([]byte(`{"data":[
 			{"id":"paid/model","pricing":{"prompt":"0.001","completion":"0.002"}},
 			{"id":"nvidia/nemotron:free","pricing":{"prompt":"0","completion":"0"}},
 			{"id":"gemma-31b","pricing":{"prompt":"0","completion":"0"}}

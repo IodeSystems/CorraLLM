@@ -324,7 +324,8 @@ func ParseLimit(s string) (Limit, error) {
 		}
 		return l, nil
 	}
-	num, unit := amount, DimUSD
+	var num string
+	unit := DimUSD
 	switch {
 	case strings.HasPrefix(amount, "$"):
 		num = amount[1:]

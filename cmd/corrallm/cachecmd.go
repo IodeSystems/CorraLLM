@@ -53,7 +53,7 @@ func newCacheCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
 				return nil
 			}
 			_, err = fmt.Fprint(cmd.OutOrStdout(), cacheattr.Text(rep))

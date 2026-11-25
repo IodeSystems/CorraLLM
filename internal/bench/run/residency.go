@@ -122,7 +122,7 @@ func (c *residencyClient) post(ctx context.Context, path, model string) (residen
 	if err != nil {
 		return out, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return out, fmt.Errorf("%s -> HTTP %d", path, resp.StatusCode)
 	}
@@ -201,7 +201,7 @@ func (c *residencyClient) Residency(ctx context.Context) ([]residentView, error)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("residency -> HTTP %d", resp.StatusCode)
 	}
@@ -259,7 +259,7 @@ func (c *residencyClient) PublishTune(ctx context.Context, model string, v resid
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("publish tune -> HTTP %d", resp.StatusCode)
 	}
@@ -294,7 +294,7 @@ func (c *residencyClient) PublishCapability(ctx context.Context, model, modality
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("publish capability -> HTTP %d", resp.StatusCode)
 	}

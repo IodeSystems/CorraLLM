@@ -2399,7 +2399,7 @@ ORDER BY b.model`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchResults(rows)
 }
 
@@ -2415,7 +2415,7 @@ FROM bench_results WHERE model = ? ORDER BY at DESC LIMIT ?`, model, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchResults(rows)
 }
 
@@ -2531,7 +2531,7 @@ ORDER BY capability, class, probe, run_mode, toolset, tool_format, repeat`, mode
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchProbeResults(rows)
 }
 
@@ -2655,7 +2655,7 @@ LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []BenchRunSummary{}
 	for rows.Next() {
 		var v BenchRunSummary
@@ -2680,7 +2680,7 @@ ORDER BY model, capability, class, probe, run_mode, toolset, tool_format, repeat
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchProbeResults(rows)
 }
 
@@ -2700,7 +2700,7 @@ LIMIT ?`, probe, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchProbeResults(rows)
 }
 
@@ -2790,7 +2790,7 @@ ORDER BY toolset, tool_format, run_mode, stage`, runID, model, probe)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []BenchProbeStage
 	for rows.Next() {
 		var r BenchProbeStage
@@ -2817,7 +2817,7 @@ ORDER BY toolset, tool_format, run_mode, stage, idx`, runID, model, probe)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []BenchProbeCheck
 	for rows.Next() {
 		var r BenchProbeCheck
@@ -2851,7 +2851,7 @@ ORDER BY b.capability, b.model, b.probe, b.run_mode, b.toolset, b.tool_format, b
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanBenchProbeResults(rows)
 }
 

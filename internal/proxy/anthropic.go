@@ -54,14 +54,14 @@ func claudeRequest(body []byte, backend config.Model, cacheTTL string) ([]byte, 
 // Retry-After reaches the caller and the quota code exactly as before.
 type anthropicWriter struct {
 	http.ResponseWriter
-	wroteHeader  bool
-	status       int
-	streaming    bool
-	buf          []byte
-	opts         shim.StreamOptions
-	stream       *shim.Stream
-	claudeUsage  claudeUsage
-	usageFound   bool
+	wroteHeader bool
+	status      int
+	streaming   bool
+	buf         []byte
+	opts        shim.StreamOptions
+	stream      *shim.Stream
+	claudeUsage claudeUsage
+	usageFound  bool
 	// sseUsageBuf accumulates the raw SSE lines that carry usage
 	// (message_start, message_delta) so the full Anthropic usage is
 	// available after the stream ends. Bounded: usage events are small.

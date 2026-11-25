@@ -95,7 +95,7 @@ func transcribe(ctx context.Context, cl *http.Client, base, key, model, path str
 	if err != nil {
 		return "", nil, fmt.Errorf("open audio fixture %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
@@ -125,7 +125,7 @@ func transcribe(ctx context.Context, cl *http.Client, base, key, model, path str
 	if err != nil {
 		return "", nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
 		return "", nil, fmt.Errorf("transcriptions -> HTTP %d: %s", resp.StatusCode, tailStr(string(raw), 200))
@@ -171,7 +171,7 @@ func speak(ctx context.Context, cl *http.Client, base, key, model, input, voice,
 	if err != nil {
 		return nil, "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return nil, "", err

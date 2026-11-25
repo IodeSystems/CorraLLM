@@ -54,12 +54,3 @@ func parseVMStatAvailable(out string) (int64, error) {
 	}
 	return avail * pageSize, nil
 }
-
-// parseInt reads a bare integer from command output.
-func parseInt(s string) (int64, error) {
-	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("not an integer: %q", strings.TrimSpace(s))
-	}
-	return v, nil
-}

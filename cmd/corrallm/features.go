@@ -68,9 +68,9 @@ func newFeaturesCmd() *cobra.Command {
 
 func printFeatures(cmd *cobra.Command, rep llm.ToolSurfaceReport, base string) {
 	w := cmd.OutOrStdout()
-	fmt.Fprintf(w, "model    %s\nendpoint %s\n\n", rep.Model, base)
+	_, _ = fmt.Fprintf(w, "model    %s\nendpoint %s\n\n", rep.Model, base)
 
-	fmt.Fprintf(w, "argument round-trip (a known string through a tool argument)\n")
+	_, _ = fmt.Fprintf(w, "argument round-trip (a known string through a tool argument)\n")
 	for _, e := range rep.Echo {
 		status := "pass"
 		detail := ""
@@ -87,23 +87,23 @@ func printFeatures(cmd *cobra.Command, rep llm.ToolSurfaceReport, base string) {
 			status = "LOSSY"
 			detail = fmt.Sprintf("got %q", e.Got)
 		}
-		fmt.Fprintf(w, "  %-20s %-9s %s\n", e.Name, status, detail)
+		_, _ = fmt.Fprintf(w, "  %-20s %-9s %s\n", e.Name, status, detail)
 	}
 
-	fmt.Fprintf(w, "\ngrammar (GBNF)\n")
-	fmt.Fprintf(w, "  %-20s %v\n", "accepted", rep.GrammarAccepted)
-	fmt.Fprintf(w, "  %-20s %v\n", "with tools", rep.GrammarWithToolsAccepted)
+	_, _ = fmt.Fprintf(w, "\ngrammar (GBNF)\n")
+	_, _ = fmt.Fprintf(w, "  %-20s %v\n", "accepted", rep.GrammarAccepted)
+	_, _ = fmt.Fprintf(w, "  %-20s %v\n", "with tools", rep.GrammarWithToolsAccepted)
 	if rep.GrammarError != "" {
-		fmt.Fprintf(w, "  %-20s %s\n", "error", rep.GrammarError)
+		_, _ = fmt.Fprintf(w, "  %-20s %s\n", "error", rep.GrammarError)
 	}
 	if rep.GrammarAccepted && !rep.GrammarWithToolsAccepted {
-		fmt.Fprintf(w, "\n  Grammar and `tools` are mutually exclusive here. To constrain\n"+
+		_, _ = fmt.Fprintf(w, "\n  Grammar and `tools` are mutually exclusive here. To constrain\n"+
 			"  generation, use a tool-call format parsed from content\n"+
 			"  (llm.HeredocGrammar / llm.ParseHeredocCalls) instead of `tools`.\n")
 	}
 
 	if !rep.OK() {
-		fmt.Fprintf(w, "\n  Note: a LOSSY row means the model silently altered a tool argument.\n"+
+		_, _ = fmt.Fprintf(w, "\n  Note: a LOSSY row means the model silently altered a tool argument.\n"+
 			"  Measured cause on Qwen3: the model will not emit its own structural\n"+
 			"  delimiter inside a value, so it truncates the remainder instead. That\n"+
 			"  is model-side, not a parser bug, and no server config fixes it.\n")

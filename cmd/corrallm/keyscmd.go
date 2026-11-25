@@ -175,26 +175,26 @@ func newKeysCmd() *cobra.Command {
 				return err
 			}
 			w := c.OutOrStdout()
-			fmt.Fprintln(w, "your key")
+			_, _ = fmt.Fprintln(w, "your key")
 			if out.Self.ZDR {
-				fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+				_, _ = fmt.Fprintln(w, "  zdr:     on (zero data retention)")
 			}
-			fmt.Fprintf(w, "  models:  %s\n", modelsText(out.Self.Models))
+			_, _ = fmt.Fprintf(w, "  models:  %s\n", modelsText(out.Self.Models))
 			printBudgets(w, out.Self.Budgets, out.Self.Windows)
 			for _, v := range out.Self.ValueAdds {
 				if v.Active {
-					fmt.Fprintf(w, "  value add: $%.2f of $%.2f left%s\n", v.USD-v.Spent, v.USD, onModel(v.Model))
+					_, _ = fmt.Fprintf(w, "  value add: $%.2f of $%.2f left%s\n", v.USD-v.Spent, v.USD, onModel(v.Model))
 				}
 			}
 			if out.Self.Expires != "" {
-				fmt.Fprintf(w, "  expires: %s\n", out.Self.Expires)
+				_, _ = fmt.Fprintf(w, "  expires: %s\n", out.Self.Expires)
 			}
 			for _, s := range out.Self.Warnings {
-				fmt.Fprintf(w, "  warning: %s\n", s)
+				_, _ = fmt.Fprintf(w, "  warning: %s\n", s)
 			}
 			printKeyAccount(w, raw)
 			if len(out.Keys) == 0 {
-				fmt.Fprintln(w, "\nno subkeys (mint one with: corrallm keys mint --label NAME)")
+				_, _ = fmt.Fprintln(w, "\nno subkeys (mint one with: corrallm keys mint --label NAME)")
 				return nil
 			}
 			sort.SliceStable(out.Keys, func(i, j int) bool { return out.Keys[i].Label < out.Keys[j].Label })
@@ -203,14 +203,14 @@ func newKeysCmd() *cobra.Command {
 				if k.Disabled {
 					state = "off"
 				}
-				fmt.Fprintf(w, "\n%s  %s  (%s)\n", k.Key, firstOf(k.Label, "(no label)"), state)
+				_, _ = fmt.Fprintf(w, "\n%s  %s  (%s)\n", k.Key, firstOf(k.Label, "(no label)"), state)
 				if k.ZDR {
-					fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+					_, _ = fmt.Fprintln(w, "  zdr:     on (zero data retention)")
 				}
-				fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
+				_, _ = fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
 				printBudgets(w, k.Budgets, k.Windows)
 				if k.Expires != "" {
-					fmt.Fprintf(w, "  expires: %s\n", k.Expires)
+					_, _ = fmt.Fprintf(w, "  expires: %s\n", k.Expires)
 				}
 			}
 			return nil
@@ -358,7 +358,7 @@ func newKeysCmd() *cobra.Command {
 				printJSON(c.OutOrStdout(), raw)
 				return nil
 			}
-			fmt.Fprintf(c.OutOrStdout(), "revoked %s\n", args[0])
+			_, _ = fmt.Fprintf(c.OutOrStdout(), "revoked %s\n", args[0])
 			return nil
 		},
 	}
@@ -383,26 +383,26 @@ func printKey(c *cobra.Command, raw []byte, asJSON, minted bool) error {
 	}
 	w := c.ErrOrStderr()
 	if minted {
-		fmt.Fprintln(c.OutOrStdout(), k.Key)
+		_, _ = fmt.Fprintln(c.OutOrStdout(), k.Key)
 	} else {
 		w = c.OutOrStdout()
-		fmt.Fprintln(w, k.Key)
+		_, _ = fmt.Fprintln(w, k.Key)
 	}
 	state := "on"
 	if k.Disabled {
 		state = "off"
 	}
-	fmt.Fprintf(w, "  label:   %s (%s)\n", firstOf(k.Label, "(none)"), state)
+	_, _ = fmt.Fprintf(w, "  label:   %s (%s)\n", firstOf(k.Label, "(none)"), state)
 	if k.ZDR {
-		fmt.Fprintln(w, "  zdr:     on (zero data retention)")
+		_, _ = fmt.Fprintln(w, "  zdr:     on (zero data retention)")
 	}
-	fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
+	_, _ = fmt.Fprintf(w, "  models:  %s\n", modelsText(k.Models))
 	printBudgets(w, k.Budgets, k.Windows)
 	if k.Expires != "" {
-		fmt.Fprintf(w, "  expires: %s\n", k.Expires)
+		_, _ = fmt.Fprintf(w, "  expires: %s\n", k.Expires)
 	}
 	for _, s := range k.Warnings {
-		fmt.Fprintf(w, "  warning: %s\n", s)
+		_, _ = fmt.Fprintf(w, "  warning: %s\n", s)
 	}
 	return nil
 }
@@ -410,10 +410,10 @@ func printKey(c *cobra.Command, raw []byte, asJSON, minted bool) error {
 // printBudgets shows each budget with its window's spend.
 func printBudgets(w io.Writer, b config.KeyBudgets, windows map[string][]windowView) {
 	if len(b) == 0 {
-		fmt.Fprintln(w, "  budgets: none")
+		_, _ = fmt.Fprintln(w, "  budgets: none")
 		return
 	}
-	fmt.Fprintln(w, "  budgets:")
+	_, _ = fmt.Fprintln(w, "  budgets:")
 	for _, sel := range b.Selectors() {
 		for _, l := range b[sel] {
 			line := fmt.Sprintf("    %-28s %s", sel, l.Compact())
@@ -422,7 +422,7 @@ func printBudgets(w io.Writer, b config.KeyBudgets, windows map[string][]windowV
 					line += "  " + spentWords(l.Dimension(), win)
 				}
 			}
-			fmt.Fprintln(w, line)
+			_, _ = fmt.Fprintln(w, line)
 		}
 	}
 }
@@ -486,17 +486,17 @@ func printKeyReport(w io.Writer, rep keyReportReply) {
 		win = "until " + rep.Window.Until
 	}
 	if win != "" {
-		fmt.Fprintf(w, "window: %s\n\n", win)
+		_, _ = fmt.Fprintf(w, "window: %s\n\n", win)
 	}
 	for i, r := range rep.Rows {
 		name := firstOf(r.Label, "(no label)")
 		if i == 0 {
-			fmt.Fprintf(w, "you  %s\n", r.Key)
+			_, _ = fmt.Fprintf(w, "you  %s\n", r.Key)
 		} else {
-			fmt.Fprintf(w, "%s  %s\n", r.Key, name)
+			_, _ = fmt.Fprintf(w, "%s  %s\n", r.Key, name)
 		}
 		if len(r.Models) == 0 {
-			fmt.Fprintln(w, "  (no traffic in the window)")
+			_, _ = fmt.Fprintln(w, "  (no traffic in the window)")
 			continue
 		}
 		for _, m := range r.Models {
@@ -504,9 +504,9 @@ func printKeyReport(w io.Writer, rep keyReportReply) {
 			if m.PromptTokens > 0 {
 				cacheHit = float64(m.CachedTokens) / float64(m.PromptTokens) * 100
 			}
-			fmt.Fprintf(w, "  %-20s %5d calls  %4d err  dwell %s  queued %s  ",
+			_, _ = fmt.Fprintf(w, "  %-20s %5d calls  %4d err  dwell %s  queued %s  ",
 				m.Served, m.Calls, m.Errors, durWords(m.DwellMS), durWords(m.QueuedMS))
-			fmt.Fprintf(w, "%s  cache %.0f%%  $%.4f\n",
+			_, _ = fmt.Fprintf(w, "%s  cache %.0f%%  $%.4f\n",
 				tokensWords(m.PromptTokens, m.CachedTokens, m.CompletionTokens, m.ReasoningTokens),
 				cacheHit, m.CostUSD)
 		}

@@ -189,7 +189,7 @@ func readRuns(path string) ([]report.Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var rows []report.Row
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
@@ -397,7 +397,7 @@ func writeJudgeJSONL(path string, results []Result) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for _, r := range results {
 		if err := enc.Encode(r); err != nil {

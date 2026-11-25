@@ -22,7 +22,7 @@ type CapView struct {
 // ProbeCapabilityOutput is the record after the probe ran.
 type ProbeCapabilityOutput struct {
 	Body struct {
-		Model        string           `json:"model"`
+		Model        string             `json:"model"`
 		Capabilities map[string]CapView `json:"capabilities"`
 	}
 }

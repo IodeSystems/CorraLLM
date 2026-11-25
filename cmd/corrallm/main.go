@@ -117,7 +117,7 @@ func newValidateCmd() *cobra.Command {
 			for range c.Extensions {
 				ext++
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "ok: %s — %d models, %d lanes, %d extensions\n",
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "ok: %s — %d models, %d lanes, %d extensions\n",
 				describeConfigSource(src), len(models), len(c.Lanes), ext)
 			return nil
 		},
@@ -131,7 +131,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the build version",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			fmt.Fprintln(cmd.OutOrStdout(), version)
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), version)
 			return nil
 		},
 	}
@@ -368,8 +368,8 @@ func introspect(cmd *cobra.Command, o introspectOpts) error {
 	}
 
 	if report.GPUError != "" {
-		fmt.Fprintf(out, "GPU introspection unavailable: %s\n", report.GPUError)
-		fmt.Fprintf(out, "(model profiles below are as last cached; live tuned-slot counts can't be computed without a GPU read)\n\n")
+		_, _ = fmt.Fprintf(out, "GPU introspection unavailable: %s\n", report.GPUError)
+		_, _ = fmt.Fprintf(out, "(model profiles below are as last cached; live tuned-slot counts can't be computed without a GPU read)\n\n")
 	} else {
 		for _, g := range report.GPUs {
 			// The pool is printed even when absent, and said out loud: a card
@@ -379,19 +379,19 @@ func introspect(cmd *cobra.Command, o introspectOpts) error {
 			if g.Pool != "" {
 				owner = g.Server + "/" + g.Pool
 			}
-			fmt.Fprintf(out, "GPU: %s  %s  [%s]\n", g.Name, g.BusID, owner)
-			fmt.Fprintf(out, "     total=%dMiB used=%dMiB free=%dMiB  (margin=%dMiB post-eviction budget=%dMiB)\n",
+			_, _ = fmt.Fprintf(out, "GPU: %s  %s  [%s]\n", g.Name, g.BusID, owner)
+			_, _ = fmt.Fprintf(out, "     total=%dMiB used=%dMiB free=%dMiB  (margin=%dMiB post-eviction budget=%dMiB)\n",
 				g.TotalMiB, g.UsedMiB, g.FreeMiB, o.vramMargin, g.BudgetMiB)
-			fmt.Fprintf(out, "     %s\n", g.UUID)
+			_, _ = fmt.Fprintf(out, "     %s\n", g.UUID)
 		}
-		fmt.Fprintln(out)
+		_, _ = fmt.Fprintln(out)
 	}
 	for _, m := range report.Models {
 		if !m.HasProfile {
-			fmt.Fprintf(out, "  %-30s config_slots=%-3d  no cached profile\n", m.Name, m.ConfigSlots)
+			_, _ = fmt.Fprintf(out, "  %-30s config_slots=%-3d  no cached profile\n", m.Name, m.ConfigSlots)
 			continue
 		}
-		fmt.Fprintf(out, "  %-30s config_slots=%-3d tuned_slots=%-3d base=%dMiB per_slot=%dMiB peak=%dMiB measured_slots=%d ctx=%d\n",
+		_, _ = fmt.Fprintf(out, "  %-30s config_slots=%-3d tuned_slots=%-3d base=%dMiB per_slot=%dMiB peak=%dMiB measured_slots=%d ctx=%d\n",
 			m.Name, m.ConfigSlots, m.TunedSlots, m.BaseMiB, m.PerSlotMiB, m.PeakMiB, m.MeasuredSlots, m.Ctx)
 	}
 	return nil
@@ -887,10 +887,10 @@ func serve(ctx context.Context, o serveOpts) error {
 		// gate that is not there. tokenPath stays local-only: it is a path, and
 		// it names the server's home directory.
 		if localCaller(r) {
-			fmt.Fprintf(w, `{"status":"ok","version":%q,"tokenPath":%q,"insecure":%t}`, version, o.tokenPath, o.insecure)
+			_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q,"tokenPath":%q,"insecure":%t}`, version, o.tokenPath, o.insecure)
 			return
 		}
-		fmt.Fprintf(w, `{"status":"ok","version":%q,"insecure":%t}`, version, o.insecure)
+		_, _ = fmt.Fprintf(w, `{"status":"ok","version":%q,"insecure":%t}`, version, o.insecure)
 	}
 	router.Get("/health", healthz)
 	router.Get("/healthz", healthz)

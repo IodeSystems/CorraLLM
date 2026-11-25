@@ -38,7 +38,7 @@ func newTestServer(t *testing.T, poison []task.PoisonRule) (*mcpServer, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { w.Close() })
+	t.Cleanup(func() { _ = w.Close() })
 	abs, _ := filepath.Abs(ws)
 	return &mcpServer{
 		workspace: abs,
@@ -159,7 +159,7 @@ func TestPoisonSplicing(t *testing.T) {
 		t.Error("main.go result should not be poisoned")
 	}
 
-	srv.journ.Close()
+	_ = srv.journ.Close()
 	entries, err := journal.Read(jpath)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestBaitJournaled(t *testing.T) {
 	if resultText(t, res) != baitCannedMsg {
 		t.Errorf("bait should return canned msg, got %q", resultText(t, res))
 	}
-	srv.journ.Close()
+	_ = srv.journ.Close()
 	entries, _ := journal.Read(jpath)
 	if len(entries) != 1 || !entries[0].Bait {
 		t.Fatalf("bait call should be journaled with bait=true: %+v", entries)

@@ -128,10 +128,10 @@ func TestKeyReportWindowExcludesOutside(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	rows := []Activity{
-		{TS: 100, Served: "m", Key: "k", Status: 200, DwellMS: 10},  // outside (before)
-		{TS: 200, Served: "m", Key: "k", Status: 200, DwellMS: 20},  // inside
-		{TS: 300, Served: "m", Key: "k", Status: 200, DwellMS: 30},  // inside
-		{TS: 400, Served: "m", Key: "k", Status: 200, DwellMS: 40},  // outside (at upper bound, exclusive)
+		{TS: 100, Served: "m", Key: "k", Status: 200, DwellMS: 10}, // outside (before)
+		{TS: 200, Served: "m", Key: "k", Status: 200, DwellMS: 20}, // inside
+		{TS: 300, Served: "m", Key: "k", Status: 200, DwellMS: 30}, // inside
+		{TS: 400, Served: "m", Key: "k", Status: 200, DwellMS: 40}, // outside (at upper bound, exclusive)
 	}
 	for _, a := range rows {
 		if err := st.InsertActivity(a); err != nil {

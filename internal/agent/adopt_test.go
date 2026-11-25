@@ -242,7 +242,7 @@ func TestTailLog_CapsAndKeepsTailing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	ring := newLogRing(1000)
 	done := make(chan struct{})
 	finished := make(chan struct{})

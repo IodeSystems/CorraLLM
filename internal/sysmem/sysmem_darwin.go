@@ -5,6 +5,8 @@ package sysmem
 import (
 	"fmt"
 	"os/exec"
+	"strconv"
+	"strings"
 )
 
 // Probe reports macOS memory via sysctl and vm_stat.
@@ -43,4 +45,13 @@ func sysctlInt(key string) (int64, error) {
 		return 0, err
 	}
 	return parseInt(string(out))
+}
+
+// parseInt reads a bare integer from command output.
+func parseInt(s string) (int64, error) {
+	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("not an integer: %q", strings.TrimSpace(s))
+	}
+	return v, nil
 }

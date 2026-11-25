@@ -99,7 +99,7 @@ func newAgentCmd() *cobra.Command {
 				return errors.New("no agent token: set --token or CORRALLM_AGENT_TOKEN.\n" +
 					"This endpoint executes shell commands sent by the primary; running it\n" +
 					"unauthenticated exposes a remote shell. Pass --allow-no-token only on an\n" +
-					"isolated network where you accept that.")
+					"isolated network where you accept that")
 			}
 			return runAgent(cmd.Context(), addr, token,
 				pick(primary, os.Getenv("CORRALLM_PRIMARY")),

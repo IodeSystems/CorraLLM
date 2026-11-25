@@ -39,7 +39,7 @@ func nativeLoopRigIn(t *testing.T, cfg *config.LoopDetection, max int, tool bool
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
 		ev := func(name, data string) {
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
 			fl.Flush()
 		}
 		ev("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[],"usage":{"input_tokens":10,"output_tokens":1}}}`)
@@ -109,7 +109,7 @@ func streamNativeMessages(t *testing.T, url string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d: %s", resp.StatusCode, b)
@@ -418,7 +418,7 @@ func TestALoopInAConvertedToolCallIsCutWithNoToolCall(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
 		chunk := func(delta string) {
-			fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", delta)
+			_, _ = fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", delta)
 			fl.Flush()
 		}
 		chunk(`{"content":"Let me look."}`)
@@ -431,7 +431,7 @@ func TestALoopInAConvertedToolCallIsCutWithNoToolCall(t *testing.T) {
 			sent.Store(int64(i + 1))
 			time.Sleep(time.Millisecond)
 		}
-		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(up.Close)
 	url := mountLoopProxy(t, up.URL, &config.LoopDetection{}, nil)
@@ -442,7 +442,7 @@ func TestALoopInAConvertedToolCallIsCutWithNoToolCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	out := string(b)
 	tail := out[max(0, len(out)-600):]
@@ -507,7 +507,7 @@ func TestAConvertedStreamThatDropsSendsNoToolCall(t *testing.T) {
 			`{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"shell","arguments":"{\"cmd\":"}}]}`,
 			`{"tool_calls":[{"index":0,"function":{"arguments":"\"ls\"}"}}]}`,
 		} {
-			fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", d)
+			_, _ = fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"fw\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", d)
 		}
 		w.(http.Flusher).Flush() // and drop: no finish_reason, no [DONE]
 	}))
@@ -520,7 +520,7 @@ func TestAConvertedStreamThatDropsSendsNoToolCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	out := string(b)
 	if strings.Contains(out, "tool_use") || strings.Contains(out, "input_json_delta") {

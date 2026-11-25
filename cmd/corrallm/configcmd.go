@@ -72,7 +72,7 @@ func newConfigCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p := derivePaths(defaultHome(), "", pathDB)
-			fmt.Fprintln(cmd.OutOrStdout(), p.db)
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), p.db)
 			return nil
 		},
 	}
@@ -95,7 +95,7 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			out, err := src.ExportYAML(cmd.Context())
 			if err != nil {
 				return err
@@ -107,7 +107,7 @@ func newConfigCmd() *cobra.Command {
 			if err := os.WriteFile(exportOut, out, 0o600); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (%d bytes)\n", exportOut, len(out))
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (%d bytes)\n", exportOut, len(out))
 			return nil
 		},
 	}
@@ -130,7 +130,7 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			empty, err := configdb.IsEmpty(cmd.Context(), db)
 			if err != nil {
 				return err
@@ -142,7 +142,7 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "stored %s — %d models, %d servers, %d lanes\n",
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "stored %s — %d models, %d servers, %d lanes\n",
 				args[0], len(c.AllModels()), len(c.Servers), len(c.Lanes))
 			return nil
 		},
@@ -166,17 +166,17 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			revs, err := configdb.Revisions(cmd.Context(), db, histLimit)
 			if err != nil {
 				return err
 			}
 			if len(revs) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no revisions recorded yet")
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no revisions recorded yet")
 				return nil
 			}
 			for _, r := range revs {
-				fmt.Fprintf(cmd.OutOrStdout(), "%-6d %s  %6dB  %s\n",
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-6d %s  %6dB  %s\n",
 					r.ID, r.At.Format("2006-01-02 15:04:05"), r.Size, r.Note)
 			}
 			return nil
@@ -200,7 +200,7 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			y, err := configdb.RevisionYAML(cmd.Context(), db, id)
 			if err != nil {
 				return err
@@ -233,11 +233,11 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			if err := src.Restore(cmd.Context(), id); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(),
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(),
 				"restored revision %d — `corrallm service reload` to pick it up\n", id)
 			return nil
 		},

@@ -235,8 +235,8 @@ func (s acctScope) view(now time.Time) ([]AccountChunk, []AccountCeiling) {
 	var ceilings []AccountCeiling
 	for _, w := range s.windows {
 		cal := w.lim.Calendar()
-		switch {
-		case cal == "day":
+		switch cal {
+		case "day":
 			c := AccountChunk{Name: w.name, Kind: "day", USD: w.limit, LeftUSD: s.left(w),
 				RefillsAt: config.PeriodStart("day", 0, now).AddDate(0, 0, 1).Format(time.RFC3339),
 				Note:      "use it or lose it: unspent lapses at the refill"}
@@ -244,7 +244,7 @@ func (s acctScope) view(now time.Time) ([]AccountChunk, []AccountCeiling) {
 				c.Kind, c.Note = "paced-day", "today's share of the month; unspent goes back to the month"
 			}
 			days, limits = append(days, c), append(limits, c)
-		case cal == "total":
+		case "total":
 			c := AccountChunk{Name: w.name, Kind: "once", USD: w.limit, LeftUSD: s.left(w), Banked: true,
 				Note: "one-off: refilled only by raising it"}
 			onces, limits = append(onces, c), append(limits, c)

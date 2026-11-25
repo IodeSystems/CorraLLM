@@ -483,10 +483,10 @@ func newProbeSSEUpstream(t *testing.T) *probeSSEUpstream {
 		sse := func(delta map[string]any, finish string) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			db, _ := json.Marshal(delta)
-			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":null}]}\n\n", db)
+			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":%s,\"finish_reason\":null}]}\n\n", db)
 			fb, _ := json.Marshal(finish)
-			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":%s}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":10,\"total_tokens\":13}}\n\n", fb)
-			fmt.Fprintf(w, "data: [DONE]\n\n")
+			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":%s}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":10,\"total_tokens\":13}}\n\n", fb)
+			_, _ = fmt.Fprintf(w, "data: [DONE]\n\n")
 		}
 
 		eff, _ := b["reasoning_effort"].(string)

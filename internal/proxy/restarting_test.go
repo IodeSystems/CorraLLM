@@ -110,7 +110,7 @@ func TestRemoteConnectionRefusedStays502(t *testing.T) {
 func TestMidStreamEOFIsACutStream(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}\n\n")
+		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}\n\n")
 		w.(http.Flusher).Flush()
 		c, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {

@@ -44,9 +44,9 @@ func newSecretCmd() *cobra.Command {
 				return err
 			}
 			if value == "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "removed %s\n", args[0])
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "removed %s\n", args[0])
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "stored %s (%d chars); restart the daemon to use it: corrallm service restart\n", args[0], len(value))
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "stored %s (%d chars); restart the daemon to use it: corrallm service restart\n", args[0], len(value))
 			}
 			return nil
 		},
@@ -63,7 +63,7 @@ func newSecretCmd() *cobra.Command {
 			names := config.SecretNames()
 			sort.Strings(names)
 			for _, n := range names {
-				fmt.Fprintln(cmd.OutOrStdout(), n)
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), n)
 			}
 			return nil
 		},
@@ -77,9 +77,9 @@ func newSecretCmd() *cobra.Command {
 func readSecret(cmd *cobra.Command, name string) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
-		fmt.Fprintf(cmd.ErrOrStderr(), "%s: ", name)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: ", name)
 		b, err := term.ReadPassword(fd)
-		fmt.Fprintln(cmd.ErrOrStderr())
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr())
 		if err != nil {
 			return "", err
 		}

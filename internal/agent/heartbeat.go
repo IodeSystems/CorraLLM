@@ -110,7 +110,7 @@ func (b *Beacon) beat(ctx context.Context) (HeartbeatAck, error) {
 	if err != nil {
 		return ack, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<10))
 		// 401 is the operator revoking this agent's token — the deliberate way

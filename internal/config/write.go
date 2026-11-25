@@ -2,20 +2,6 @@ package config
 
 import "reflect"
 
-// managedHeader tops every file corrallm writes.
-//
-// Blunt on purpose: the whole point of a machine-owned config is that nobody
-// hand-edits it and then loses the edit on the next write. Saying so in the
-// file is cheaper than discovering it.
-const managedHeader = `# corrallm — MANAGED CONFIG. Edited through the dashboard or the API.
-#
-# Hand edits are NOT preserved: this file is rewritten whenever configuration
-# changes, and a marshaller cannot keep YAML comments. Use the "notes" field on
-# a model, server or lane for anything you want to write down — those are part
-# of the config, survive rewriting, and are shown next to the entry they
-# describe.
-`
-
 // forWriting returns a copy of c with DERIVED state removed.
 //
 // Load is not a pure parse: resolveExtensions expands every extension's

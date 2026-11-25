@@ -77,7 +77,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("open journal: %v", err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 
 	srv := &mcpServer{
 		workspace: absWs,

@@ -26,7 +26,8 @@ func TestRequesterRidesTheContext(t *testing.T) {
 	if got := requesterFrom(WithRequester(context.Background(), "")); got != "" {
 		t.Errorf("got %q, want empty", got)
 	}
-	if requesterFrom(nil) != "" {
+	var nilCtx context.Context
+	if requesterFrom(nilCtx) != "" {
 		t.Error("a nil context should report no requester rather than panic")
 	}
 }

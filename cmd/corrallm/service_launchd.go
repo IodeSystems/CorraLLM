@@ -143,26 +143,26 @@ func launchdInstall(out io.Writer, u service.Unit, enable, start bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "wrote %s\n", path)
-	fmt.Fprintf(out, "  exec   %s\n", u.Exec)
-	fmt.Fprintf(out, "  logs   %s\n", logPath)
+	_, _ = fmt.Fprintf(out, "wrote %s\n", path)
+	_, _ = fmt.Fprintf(out, "  exec   %s\n", u.Exec)
+	_, _ = fmt.Fprintf(out, "  logs   %s\n", logPath)
 	if u.ConfigPath != "" {
-		fmt.Fprintf(out, "  config %s (validated by `corrallm service restart`; launchd has no pre-start step)\n", u.ConfigPath)
+		_, _ = fmt.Fprintf(out, "  config %s (validated by `corrallm service restart`; launchd has no pre-start step)\n", u.ConfigPath)
 	}
 	if enable {
 		if err := launchctl("enable", launchdTarget(name)).Run(); err != nil {
 			return fmt.Errorf("enable: %w", err)
 		}
-		fmt.Fprintf(out, "enabled at login\n")
+		_, _ = fmt.Fprintf(out, "enabled at login\n")
 	}
 	if start {
 		if err := launchdLoad(name); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "started\n")
+		_, _ = fmt.Fprintf(out, "started\n")
 	}
 	if !enable && !start {
-		fmt.Fprintf(out, "not loaded; start it with: corrallm service start --name %s\n", name)
+		_, _ = fmt.Fprintf(out, "not loaded; start it with: corrallm service start --name %s\n", name)
 	}
 	return nil
 }
@@ -181,7 +181,7 @@ func launchdUninstall(out io.Writer, name string) error {
 	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	fmt.Fprintf(out, "removed %s\n", p)
+	_, _ = fmt.Fprintf(out, "removed %s\n", p)
 	return nil
 }
 

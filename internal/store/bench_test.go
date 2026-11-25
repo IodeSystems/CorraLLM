@@ -11,7 +11,7 @@ func TestBenchResults_UpsertAndLatest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	must := func(r BenchResult) {
 		t.Helper()
@@ -59,7 +59,7 @@ func TestBenchResults_UpsertAndLatest(t *testing.T) {
 func TestBenchResults_HistoryOrder(t *testing.T) {
 	ctx := context.Background()
 	s, _ := Open(ctx, ":memory:")
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	for i, at := range []int64{10, 30, 20} {
 		if err := s.SaveBenchResult(ctx, BenchResult{
 			RunID: string(rune('a' + i)), Model: "m", At: at,

@@ -56,7 +56,7 @@ func TestAuthAdminTokenCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if err := src.Save(ctx, &config.Config{Auth: &config.Auth{
 		Users: []config.AuthUser{{Email: "ops@example.com", Role: "admin"}},
 		OIDC:  &config.OIDC{Issuer: "https://idp.example.com", ClientID: "cid"},

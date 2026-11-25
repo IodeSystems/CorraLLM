@@ -13,7 +13,7 @@ func TestStartRefusesTakenPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	port := ln.Addr().(*net.TCPAddr).Port
 	_, err = NewLocal("box").Start(Spec{Name: "m", Cmd: "true", Port: port, Out: &strings.Builder{}})
 	if err == nil || !strings.Contains(err.Error(), "already in use") {

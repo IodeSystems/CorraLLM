@@ -64,14 +64,14 @@ func main() {
 		}
 		wav, err := record(*ffmpeg, *format, *device, in)
 		if wav != "" {
-			defer os.Remove(wav)
+			defer func() { _ = os.Remove(wav) }()
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "record:", err)
 			continue
 		}
 		text, err := transcribe(*url, *model, *key, wav)
-		os.Remove(wav)
+		_ = os.Remove(wav)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "transcribe:", err)
 			continue

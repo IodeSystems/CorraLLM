@@ -46,9 +46,9 @@ type keyReportModel struct {
 }
 
 type keyReportRow struct {
-	Key    string            `json:"key"`
-	Label  string            `json:"label"`
-	Models []keyReportModel  `json:"models"`
+	Key    string           `json:"key"`
+	Label  string           `json:"label"`
+	Models []keyReportModel `json:"models"`
 }
 
 type keyReportResponse struct {

@@ -101,7 +101,7 @@ func (b *Broker) ServeSSE(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := b.Subscribe()
 	defer unsub()
 
-	fmt.Fprint(w, ": connected\n\n")
+	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
 
 	ping := time.NewTicker(25 * time.Second)
@@ -115,14 +115,14 @@ func (b *Broker) ServeSSE(w http.ResponseWriter, r *http.Request) {
 		case <-b.done:
 			return
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			_, _ = fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
 		case ev := <-ch:
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, data)
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, data)
 			flusher.Flush()
 		}
 	}

@@ -107,21 +107,21 @@ func Extract(dir string) error {
 			return fmt.Errorf("write recipe %s: %w", e.Name(), err)
 		}
 		if _, err := tmp.Write(b); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
 			return fmt.Errorf("write recipe %s: %w", e.Name(), err)
 		}
 		if err := tmp.Chmod(0o700); err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
 			return fmt.Errorf("chmod recipe %s: %w", e.Name(), err)
 		}
 		if err := tmp.Close(); err != nil {
-			os.Remove(tmp.Name())
+			_ = os.Remove(tmp.Name())
 			return fmt.Errorf("write recipe %s: %w", e.Name(), err)
 		}
 		if err := os.Rename(tmp.Name(), final); err != nil {
-			os.Remove(tmp.Name())
+			_ = os.Remove(tmp.Name())
 			return fmt.Errorf("install recipe %s: %w", e.Name(), err)
 		}
 	}

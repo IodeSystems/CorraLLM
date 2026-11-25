@@ -11,7 +11,7 @@ func TestBenchProbeResults_UpsertAndLatestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	must := func(rows ...BenchProbeResult) {
 		t.Helper()
@@ -68,7 +68,7 @@ func TestBenchProbeResults_ColdAndWarmAreDistinctRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	if err := s.SaveBenchProbeResults(ctx, []BenchProbeResult{
 		{RunID: "r1", Model: "a", At: 1, Probe: "vision", RunMode: "cold", Stages: 1, StagesPassed: 0},
@@ -91,7 +91,7 @@ func TestBenchProbeResults_SkippedRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	if err := s.SaveBenchProbeResults(ctx, []BenchProbeResult{{
 		RunID: "r1", Model: "stt", At: 1, Probe: "codex-plan-0", Capability: "chat",

@@ -19,7 +19,7 @@ func TestLogsSurviveStartupCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close() // nothing answers: the backend never becomes healthy
+	_ = ln.Close() // nothing answers: the backend never becomes healthy
 
 	mgr := NewManager(&config.Config{})
 	mgr.healthTimeout = 5 * time.Second

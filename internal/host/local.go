@@ -46,7 +46,7 @@ func (l *Local) Start(s Spec) (Handle, error) {
 	// there is reported but not fatal, because a running backend we can only
 	// half-reap still beats refusing to serve.
 	if err := adoptGroup(cmd.Process.Pid); err != nil {
-		fmt.Fprintf(s.Out, "corrallm: could not group this backend's process tree: %v\n", err)
+		_, _ = fmt.Fprintf(s.Out, "corrallm: could not group this backend's process tree: %v\n", err)
 	}
 	h := &localHandle{cmd: cmd, pid: cmd.Process.Pid, done: make(chan struct{})}
 	go func() {

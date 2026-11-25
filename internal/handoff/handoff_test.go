@@ -39,7 +39,7 @@ func TestHelperSuccessor(t *testing.T) {
 	}
 	go func() {
 		_ = http.Serve(s.Listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, os.Getpid())
+			_, _ = fmt.Fprint(w, os.Getpid())
 		}))
 	}()
 	if err := s.Ready(); err != nil {
@@ -70,7 +70,7 @@ func TestHelperPredecessor(t *testing.T) {
 	if err != nil {
 		os.Exit(2)
 	}
-	os.Setenv(helperPersistEnv, "1")
+	_ = os.Setenv(helperPersistEnv, "1")
 	if _, err := Start(os.Args[0], []string{"-test.run=^TestHelperPersistentSuccessor$"}, ln, 20*time.Second); err != nil {
 		fmt.Println("start failed:", err)
 		os.Exit(3)
@@ -92,7 +92,7 @@ func TestHelperPersistentSuccessor(t *testing.T) {
 	go func() {
 		_ = http.Serve(s.Listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintln(os.Stderr, "successor log line", r.URL.Path)
-			fmt.Fprint(w, os.Getpid())
+			_, _ = fmt.Fprint(w, os.Getpid())
 			if r.URL.Path == "/quit" {
 				go func() { time.Sleep(50 * time.Millisecond); os.Exit(0) }()
 			}
@@ -154,7 +154,7 @@ func TestHandoff_ListenerMovesWithoutRefusals(t *testing.T) {
 	ln := listen(t)
 	addr := ln.Addr().String()
 	oldSrv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, os.Getpid())
+		_, _ = fmt.Fprint(w, os.Getpid())
 	})}
 	go func() { _ = oldSrv.Serve(ln) }()
 

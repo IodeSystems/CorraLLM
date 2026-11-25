@@ -147,7 +147,7 @@ func (s *Store) RecentToolBuilds(ctx context.Context, tool, host string, limit i
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []ToolBuild
 	for rows.Next() {

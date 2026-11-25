@@ -100,7 +100,7 @@ func readModels(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	maps := map[string]map[string]any{} // "provider/name" -> map
 	for rows.Next() {
@@ -148,7 +148,7 @@ func readModels(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer prows.Close()
+	defer func() { _ = prows.Close() }()
 	for prows.Next() {
 		var name, bare, notes string
 		if err := prows.Scan(&name, &bare, &notes); err != nil {
@@ -282,7 +282,7 @@ func readLanes(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	maps := map[string]map[string]any{}
 	for rows.Next() {
 		var name, notes string
@@ -308,7 +308,7 @@ func readLanes(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer mrows.Close()
+	defer func() { _ = mrows.Close() }()
 	for mrows.Next() {
 		var lane, model, provider, sticky string
 		var pos int
@@ -397,7 +397,7 @@ func readGroups(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	maps := map[string]map[string]any{}
 	for rows.Next() {
 		var name, share, onSat, limits string
@@ -488,7 +488,7 @@ func readKeys(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	keys := map[string]config.KeyPolicy{}
 	for rows.Next() {
 		var k, g, allow, limits, creds, models, budgets, label, guards string
@@ -592,7 +592,7 @@ func readTools(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	maps := map[string]map[string]any{}
 	for rows.Next() {
 		var name, url, ref, recipe, bin, check, notes string
@@ -625,7 +625,7 @@ func readTools(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer hrows.Close()
+	defer func() { _ = hrows.Close() }()
 	for hrows.Next() {
 		var tool, host, installedAt, prefix, notes string
 		if err := hrows.Scan(&tool, &host, &installedAt, &prefix, &notes); err != nil {
@@ -705,7 +705,7 @@ func readExtensions(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	maps := map[string]map[string]any{}
 	for rows.Next() {
 		var name, cmd, server, notes, proxy, provides, virtual, ram, sticky, rest string
@@ -780,7 +780,7 @@ func readProviders(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var xname, pname, host, port, basePath, rest string
 		var manual int64

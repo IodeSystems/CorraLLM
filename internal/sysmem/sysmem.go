@@ -9,15 +9,6 @@
 // scheduler has accounted for.
 package sysmem
 
-import "fmt"
-
-// errUnavailable is what a platform returns when it cannot measure at all.
-//
-// An error, never a zero: a zero that means "could not measure" is
-// indistinguishable from a zero that means "nothing left", and the second is a
-// number the scheduler would happily admit against.
-var errUnavailable = fmt.Errorf("system memory is not measurable on this platform")
-
 // Stats is the host's memory snapshot in bytes.
 type Stats struct {
 	TotalBytes     int64

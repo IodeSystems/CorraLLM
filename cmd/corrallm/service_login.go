@@ -58,7 +58,7 @@ func newServiceLoginAdminCmd() *cobra.Command {
 			}
 			target := base + "/"
 			if health.Insecure {
-				fmt.Fprintf(out, "%s runs with --insecure: no token needed\n", base)
+				_, _ = fmt.Fprintf(out, "%s runs with --insecure: no token needed\n", base)
 			} else {
 				var who struct {
 					AdminToken string `json:"adminToken"`
@@ -72,18 +72,18 @@ func newServiceLoginAdminCmd() *cobra.Command {
 					return fmt.Errorf("read the admin token the daemon names (%s): %w", health.TokenPath, err)
 				}
 				target += "#token=" + url.QueryEscape(strings.TrimSpace(string(b)))
-				fmt.Fprintf(out, "admin token: %s\n", health.TokenPath)
+				_, _ = fmt.Fprintf(out, "admin token: %s\n", health.TokenPath)
 			}
 			if printIt {
-				fmt.Fprintln(out, target)
+				_, _ = fmt.Fprintln(out, target)
 				return nil
 			}
 			if err := openBrowser(target); err != nil {
 				// No browser here (an ssh session): the URL is the answer.
-				fmt.Fprintf(out, "could not open a browser (%v); open this:\n%s\n", err, target)
+				_, _ = fmt.Fprintf(out, "could not open a browser (%v); open this:\n%s\n", err, target)
 				return nil
 			}
-			fmt.Fprintf(out, "opened %s/ in the browser\n", base)
+			_, _ = fmt.Fprintf(out, "opened %s/ in the browser\n", base)
 			return nil
 		},
 	}
@@ -141,7 +141,7 @@ func getJSON(hc *http.Client, u string, v any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: %s", u, resp.Status)
 	}

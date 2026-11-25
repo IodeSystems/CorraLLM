@@ -43,7 +43,7 @@ func liveConfig(configPath string) (*config.Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	c, err := src.Load(context.Background())
 	if err != nil {

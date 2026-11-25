@@ -253,7 +253,7 @@ func readScalars(ctx context.Context, db querier, c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	m := map[string]any{}
 	for rows.Next() {
 		var k, v string

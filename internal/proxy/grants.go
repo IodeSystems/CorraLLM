@@ -39,19 +39,6 @@ func grantActive(gr *store.KeyGrant, now time.Time) bool {
 	return gr.Spent < gr.USD && (gr.ExpiresMS == 0 || now.UnixMilli() < gr.ExpiresMS)
 }
 
-// any reports whether key has an active value add for any model.
-func (g *grantBook) any(key string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := g.clock()
-	for _, gr := range g.byKey[key] {
-		if grantActive(gr, now) {
-			return true
-		}
-	}
-	return false
-}
-
 // usable reports whether key has an active value add that model may spend.
 func (g *grantBook) usable(key, model string) bool {
 	g.mu.Lock()

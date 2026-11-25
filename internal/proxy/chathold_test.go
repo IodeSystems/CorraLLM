@@ -31,19 +31,19 @@ func chatArgsLoop(max int, sent *atomic.Int64, hungUp *atomic.Bool) func(http.Re
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
-		fmt.Fprint(w, chatChunk(`{"content":"Let me look."}`)+chatChunk(chatToolStart))
+		_, _ = fmt.Fprint(w, chatChunk(`{"content":"Let me look."}`)+chatChunk(chatToolStart))
 		fl.Flush()
 		for i := range max {
 			if r != nil && r.Context().Err() != nil {
 				hungUp.Store(true)
 				return
 			}
-			fmt.Fprint(w, chatChunk(`{"tool_calls":[{"index":0,"function":{"arguments":`+inputFragment(loopSentence(0))+`}}]}`))
+			_, _ = fmt.Fprint(w, chatChunk(`{"tool_calls":[{"index":0,"function":{"arguments":`+inputFragment(loopSentence(0))+`}}]}`))
 			fl.Flush()
 			sent.Store(int64(i + 1))
 			time.Sleep(time.Millisecond)
 		}
-		fmt.Fprint(w, chatFinish+"data: [DONE]\n\n")
+		_, _ = fmt.Fprint(w, chatFinish+"data: [DONE]\n\n")
 	}
 }
 
@@ -179,7 +179,7 @@ func TestAConvertedToolCallPassesBothHoldsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	out := string(b)
 	if strings.Count(out, `"type":"tool_use"`) != 1 || strings.Count(out, "input_json_delta") != 2 {
@@ -187,7 +187,7 @@ func TestAConvertedToolCallPassesBothHoldsOnce(t *testing.T) {
 	}
 	text, start := strings.Index(out, "Let me look."), strings.Index(out, `"type":"tool_use"`)
 	args, delta := strings.Index(out, `"partial_json":"hi\"}"`), strings.Index(out, "event: message_delta")
-	if !(text < start && start < args && args < delta) || !strings.Contains(out, `"stop_reason":"tool_use"`) ||
+	if (text >= start || start >= args || args >= delta) || !strings.Contains(out, `"stop_reason":"tool_use"`) ||
 		!strings.HasSuffix(strings.TrimSpace(out), messageStopEnd) {
 		t.Errorf("out of order or not closed: %s", out)
 	}

@@ -298,7 +298,7 @@ func (s *Store) CtxStats(w Window, sl Slice) (rows []CtxStat, total CtxStat, err
 		allTails = append(allTails, tails[g]...)
 		allTurns = append(allTurns, turns[g]...)
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Group.less(rows[j].Group) })
+	sort.Slice(rows, func(i, j int) bool { return rows[i].less(rows[j].Group) })
 	tot := ctxStat(Group{}, allReqs, allTails)
 	fillTurns(&tot, allTurns)
 	allParts.fill(&tot)

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"syscall"
 	"testing"
 	"time"
 
@@ -27,8 +26,6 @@ func modelCmd(t *testing.T, cmd string, port int) config.Model {
 	}
 	return config.Model{Cmd: cmd, Proxy: pn, Type: "local"}
 }
-
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 // TestSpawnHealthAndProcessGroupKill verifies the full lifecycle: spawn a child,
 // pass health-check against a real listener, then Shutdown reaps the child's

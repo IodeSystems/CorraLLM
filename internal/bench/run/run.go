@@ -640,7 +640,7 @@ func fetchModelSlots(opts Options) map[string]int {
 		log.Printf("llm-bench: /v1/models slot query failed (%v); defaulting to 1 slot/model", err)
 		return out
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body struct {
 		Data []struct {
 			ID         string                     `json:"id"`
@@ -691,7 +691,7 @@ func fetchModelModalities(opts Options) map[string]map[string]bool {
 		log.Printf("llm-bench: /v1/models modality query failed (%v); no probe will be skipped", err)
 		return out
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body struct {
 		Data []struct {
 			ID         string                     `json:"id"`
@@ -743,7 +743,7 @@ func fetchModelCapabilities(opts Options) map[string]string {
 		log.Printf("llm-bench: /v1/models capability query failed (%v); no probe will be skipped by surface", err)
 		return out
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body struct {
 		Data []struct {
 			ID         string `json:"id"`
@@ -878,12 +878,12 @@ func runOne(ctx context.Context, opts Options, model string, tset Toolset, tsk *
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(scratch)
+	defer func() { _ = os.RemoveAll(scratch) }()
 	meta, err := os.MkdirTemp("", "llm-bench-meta-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(meta)
+	defer func() { _ = os.RemoveAll(meta) }()
 
 	// A probe with no workspace (capability probes) gets an empty scratch dir.
 	if tsk.Workspace == "" {
@@ -909,7 +909,7 @@ func runOne(ctx context.Context, opts Options, model string, tset Toolset, tsk *
 	if tsJournErr != nil {
 		return nil, fmt.Errorf("open toolset journal: %w", tsJournErr)
 	}
-	defer tsJourn.Close()
+	defer func() { _ = tsJourn.Close() }()
 
 	mgr := mcpmgr.NewManager()
 	defer mgr.Close()
@@ -1746,19 +1746,6 @@ func substituteWorkspace(args []string, ws string) []string {
 	out := make([]string, len(args))
 	for i, a := range args {
 		out[i] = strings.ReplaceAll(a, "{{workspace}}", ws)
-	}
-	return out
-}
-
-func filterList(all, want []string) []string {
-	if len(want) == 0 {
-		return all
-	}
-	var out []string
-	for _, a := range all {
-		if contains(want, a) {
-			out = append(out, a)
-		}
 	}
 	return out
 }
