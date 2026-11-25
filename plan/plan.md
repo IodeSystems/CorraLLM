@@ -386,6 +386,15 @@ Status marks: ◻ todo · ◐ in progress · ✅ done · ⏸ parked · ❓ block
 Everything ✅ has moved to [`plan/done.md`](done.md) — this section is only what is
 still open. Items parked on hardware rather than on a decision are in §9.
 
+### ◐ P87 — Rebase llama.cpp stack onto master incl. #31669 (GDN replay, merged 11-23) — 2026-11-24
+State: live ad9d9e8f5 (11-17 build); no build since 11-17 though auto-update runs 06:00; 9/11 patch files fail `git apply` on master
+(p2, p9 apply). #31669 rewrites recurrent/hybrid rollback (llama-memory-recurrent/hybrid, llama-context) → overlaps p10.
+Owner said "Go" 11-24 for: rebase in a worktree → CPU tests + p10 fuzz → VRAM/tok/s @3 slots → hx KLD gate (assistant tokens) → canary.
+**next:** agent rebases on fork branch iode/master-2026-11-24 + offline tests (no Swift downtime). **risks:** #31669 may reintroduce
+the p10 corruption or make p10 moot; GDN replay numerics change KLD; why the 06:00 auto-update stalls is unknown.
+**blocking decisions:** none until the Swift-off window for KLD/bench (owner approved the plan; window timing announced before). 
+**optional extensions:** update P83 C1 (p10 upstream report) if master no longer has the bug.
+
 ### ◐ P86 — Zero data retention (ZDR), key and request level — 2026-11-23
 Owner-approved design 11-23. af45685 (columns: activity.zdr, child_key.zdr, config_key.zdr; `zdr` on KeyPolicy,
 Provider, Model) + 4be5056 (`internal/proxy/zdr.go`). Effective ZDR = key (or its parent; a child cannot turn it
