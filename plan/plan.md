@@ -530,7 +530,7 @@ decode p50 91.6, 0 5xx. ✅ 11-24 oomd: cause = aw4 27 G + swap 99.97 % full; oo
 Division of work: Claude prepares branches rebased on master, regression tests, repro programs, benchmarks/data tables and a
 per-change review guide; the OWNER reads/understands the code, writes every post in his own words, and submits.
 Chain (one open PR at a time):
-- C1 p10 recurrent-rollback bug: (a) check master for an existing fix/issue; (b) repro on a public hybrid model
+- C1 MOOT 11-24: upstream #31669 (GDN replay) fixes it; p10 dropped from the 11-24 set. Was: p10 recurrent-rollback bug: (a) check master for an existing fix/issue; (b) repro on a public hybrid model
   (Qwen3.5-0.8B + MTP) as a regression test in tests/ (fails before, passes after) + fuzz evidence; also a non-Qwen hybrid +
   pure recurrent; (c) owner files the issue; (d) owner opens the fix PR (~150 LOC). Highest value: silent corruption.
 - C2 data comments on existing PRs (no code): #31802 (p9: 5090 KLD ≈ 0 vs unfused, decode/VRAM, compile-time concern →
@@ -540,7 +540,7 @@ Chain (one open PR at a time):
 - C5 p6 cross-slot share: issue/RFC with dense + MoE numbers first.
 - C6 p3+p5 host prompt-cache arena: RFC; redesign on the ggml backend host-buffer API, off by default.
 - Not proposed: p2 (policy), p7 (benefit unproven), p9b trim + p11 token list (our build/config).
-**next:** C1(a)+(b): Claude prepares the rebased fix, regression test and repro on master; owner reviews.
+**next:** C1 is moot; owner picks from the 11-25 carry-cost table (C2 comments first, prune p7/p3+p5 by measured value).
 **risks:** ban risk from any automated upstream action; review time is the owner's; master drift breaks rebases.
 **blocking decisions:** owner's GitHub identity for upstream (Nthalk?), disclosure wording, and whether to start C1 now.
 
