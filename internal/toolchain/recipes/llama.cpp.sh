@@ -55,14 +55,18 @@ probe() {
 # upstream compares the installed commit against the pin's remote head. Uses the
 # binary's own commit when there is no stamp, so an ADOPTED ml-kit build still
 # reports drift.
+#
+# The stamp wins when both exist. For a build this recipe made they agree; they
+# differ for a build made from a fork branch with the patches committed (box1
+# 11-24: banner eed62b1e5, the fork's own commit; stamp = upstream base + patch
+# hash), and there the banner would read as "not at the pin" forever and start
+# a scheduled build every day.
 upstream() {
     local bindir; bindir=$(tool_bin_dir)
     local path="$bindir/$BIN_NAME" localrev=""
-    if [ -x "$path" ]; then
+    localrev=$(stamp_field "$(stamp_read "$bindir")" head)
+    if [ -z "$localrev" ] && [ -x "$path" ]; then
         localrev=$("$path" --version 2>&1 | sed -n 's/.*(\([0-9a-f]\{6,\}\)).*/\1/p' | head -1)
-    fi
-    if [ -z "$localrev" ]; then
-        localrev=$(stamp_field "$(stamp_read "$bindir")" head)
     fi
     emit_upstream "$localrev"
 }

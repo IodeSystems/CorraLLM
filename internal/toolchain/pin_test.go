@@ -444,3 +444,32 @@ func TestAShaRefIsPinnedWithoutARemoteCheck(t *testing.T) {
 		t.Fatalf("installed at another commit than the sha ref and behind is false: %+v", u2)
 	}
 }
+
+// The stamp names the installed commit before the binary's banner does. A build
+// made from a fork branch with the patches committed prints the fork's commit,
+// while its stamp records the upstream base and the patch hash; reading the
+// banner first made that build "not at the pin" forever.
+func TestLlamaCppDriftReadsTheStampBeforeTheBanner(t *testing.T) {
+	requireBash(t)
+	_, shas := gitRepo(t, 2)
+	base, fork := shas[0], shas[1]
+
+	prefix := t.TempDir()
+	id := "20260101-000000-" + base[:8]
+	dir := fakeBuild(t, prefix, id, fork[:9], time.Time{})
+	if err := os.WriteFile(filepath.Join(dir, ".corrallm-stamp"),
+		[]byte("head="+base+" patches=none archs=cpu"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link(t, prefix, id)
+
+	spec := managed(prefix)
+	spec.URL, spec.Ref, spec.Pin = filepath.Join(t.TempDir(), "nope.git"), "master", base
+	u := upstreamOf(t, spec)
+	if u.Local != base {
+		t.Fatalf("local should come from the stamp (%s), got %q", base, u.Local)
+	}
+	if u.Behind {
+		t.Fatalf("stamped at the pin and reported behind: %+v", u)
+	}
+}
