@@ -389,9 +389,13 @@ still open. Items parked on hardware rather than on a decision are in §9.
 ### ◐ P88 — Model page: prefill/generation tok/s by busy slots (live traffic) — 2026-11-24
 Owner: "yep live traffic" (option 1). Rebuild concurrency from activity rows (sweep-line over admitted→end spans, as
 aggregateSlotLoad does); per busy level k=1..slots: prefill tok/s and generation tok/s, aggregate + per slot, sample seconds.
-Files: internal/store/slotload.go (LoadSpan + prompt/cached tokens, ttfb), internal/api/slotload.go (byBusy[] on SlotLoadWindow),
-schema dump, ui/src/ModelSummary.tsx table. **next:** agent implements + tests + commits; orchestrator deploys.
-**risks:** concurrency is approximate (row times); @3 empty unless traffic filled 3 slots. **optional extensions:** bench probe at p=1/2/3.
+✅ code 11-24: 1031199 (LoadSpan prompt/cached/ttfb; SlotLoadWindow.byBusy[] SlotBusyLevel; schema) + cf5ff70 (busyLevels sweep
+in internal/api/slotload.go; ModelSummary table, longest window = 15 min). Split: decode start = end − completion/predicted_per_sec,
+else arrival+ttfb when streamed (dwell−ttfb ≥ 100 ms), else no prefill placed. Overflow (busy > slots) → top level. Live requests
+hold a slot; their chunks count as generation, prefill unknown. Box total byBusy = []. Not deployed; UI not built.
+**next:** orchestrator deploys (`make deploy`: binary handoff, then UI build), then check /m/<Swift> in a browser.
+**risks:** concurrency is approximate (row times); 15-min window → @2/@3 often "—"; live prefill counted as decode time (rate
+low while a stream prefills); not seen in a browser. **optional extensions:** bench probe at p=1/2/3.
 
 ### ◐ P87 — Rebase llama.cpp stack onto master incl. #31669 (GDN replay, merged 11-23) — 2026-11-24
 State: live ad9d9e8f5 (11-17 build); no build since 11-17 though auto-update runs 06:00; 9/11 patch files fail `git apply` on master
