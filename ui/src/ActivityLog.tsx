@@ -382,7 +382,7 @@ export function ActivityLog({
     </Box>
   ) : (
     <TableContainer>
-      <Table size="small" stickyHeader sx={{ '& .MuiTableCell-root': { px: 1 } }}>
+      <Table size="small" stickyHeader sx={{ '& .MuiTableCell-root': { px: 1, whiteSpace: 'nowrap' } }}>
         <TableHead>
           <TableRow>
             <TableCell>Time</TableCell>
@@ -454,7 +454,7 @@ export function ActivityLog({
                 <TableCell>{r.placement ? <Name max={160}>{r.placement}</Name> : '—'}</TableCell>
                 <TableCell>{r.key ? <Name max={160}>{r.key}</Name> : '—'}</TableCell>
                 <TableCell sx={{ fontFamily: 'monospace' }}>{r.sourceIp || '—'}</TableCell>
-                <TableCell>{r.path}</TableCell>
+                <TableCell>{r.path ? <Name max={220}>{r.path}</Name> : '—'}</TableCell>
                 <TableCell align="right">
                   {r.error ? (
                     // The promise rides in the tooltip rather than its own

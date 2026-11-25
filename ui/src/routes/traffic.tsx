@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Box, Button, Chip, Typography } from '@mui/material'
+import { Box, Button, Chip, Tab, Tabs, Typography } from '@mui/material'
 import { PageHeader } from '@/Panel'
 import { ActivityLog } from '@/ActivityLog'
 import { ActiveRequests } from '@/ActiveRequests'
@@ -29,7 +29,8 @@ import { C } from '@/theme'
  * is a link, not an instruction to click four things.
  */
 function Traffic() {
-  const { key, from, to, minutes } = Route.useSearch()
+  const { key, from, to, minutes, tab: tabParam } = Route.useSearch()
+  const tab: 'traffic' | 'queue' = tabParam === 'queue' ? 'queue' : 'traffic'
   const navigate = useNavigate()
   const [detail, setDetail] = useState(false)
 
@@ -40,6 +41,7 @@ function Traffic() {
       to: '/traffic',
       search: {
         ...(key ? { key } : {}),
+        ...(tab === 'queue' ? { tab } : {}),
         ...(w.kind === 'absolute' ? { from: w.fromMS, to: w.toMS } : { minutes: w.minutes }),
       },
     })
@@ -55,21 +57,41 @@ function Traffic() {
           <Chip
             size="small"
             label={`caller: ${key}`}
-            onDelete={() => navigate({ to: '/traffic', search: {} })}
+            onDelete={() => navigate({ to: '/traffic', search: tab === 'queue' ? { tab } : {} })}
           />
         </Box>
       )}
 
+      {/* Replaces rather than pushes, like Settings: a tab is where you are. The
+          live queue is its own tab so its rows coming and going never move the
+          log under it. */}
+      <Tabs
+        value={tab}
+        onChange={(_, v: 'traffic' | 'queue') =>
+          navigate({
+            to: '/traffic',
+            search: {
+              ...(key ? { key } : {}),
+              ...(from && to ? { from, to } : minutes ? { minutes } : {}),
+              ...(v === 'queue' ? { tab: v } : {}),
+            },
+            replace: true,
+          })
+        }
+      >
+        <Tab value="traffic" label="Traffic" />
+        <Tab value="queue" label="Queue" />
+      </Tabs>
+
+      {tab === 'queue' && <ActiveRequests />}
+
+      {tab === 'traffic' && (<>
       {/* ── Header ───────────────────────────────────────────────────────── */}
 
       {/* Anything wrong comes first, with the sentence and the button, not the
           table. Each line is lifted from the panel that measured it — the panels
           are still below for whoever wants the rows. */}
       <TrafficWarnings window={window} filterKey={key} />
-
-      {/* Who is being served RIGHT NOW. Its one home since P56 moved it off the
-          main page, so full size here: on this page it is the subject. */}
-      <ActiveRequests />
 
       {/* ── Body ─────────────────────────────────────────────────────────── */}
 
@@ -120,6 +142,7 @@ function Traffic() {
           </Box>
         )}
       </Box>
+      </>)}
     </Box>
   )
 }
@@ -127,7 +150,7 @@ function Traffic() {
 export const Route = createFileRoute('/traffic')({
   validateSearch: (
     s: Record<string, unknown>,
-  ): { key?: string; from?: number; to?: number; minutes?: number } => {
+  ): { key?: string; from?: number; to?: number; minutes?: number; tab?: string } => {
     const num = (v: unknown) => {
       const n = Number(v)
       return Number.isFinite(n) && n > 0 ? n : undefined
@@ -137,6 +160,7 @@ export const Route = createFileRoute('/traffic')({
       from: num(s.from),
       to: num(s.to),
       minutes: num(s.minutes),
+      tab: s.tab === 'queue' ? 'queue' : undefined,
     }
   },
   component: Traffic,

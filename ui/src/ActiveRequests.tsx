@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Box,
   Button,
   Chip,
   Table,
@@ -14,7 +15,7 @@ import {
 } from '@mui/material'
 import { graphql } from '@/gql'
 import { gqlClient } from '@/gqlClient'
-import { Panel } from '@/Panel'
+import { Name, Panel } from '@/Panel'
 import { C } from '@/theme'
 import { fmtDuration, fmtInt } from '@/format'
 import { useReadOnly } from '@/auth'
@@ -62,6 +63,10 @@ const CancelDoc = graphql(/* GraphQL */ `
     }
   }
 `)
+
+// Room for about five rows plus the header, so an empty queue and a busy one
+// occupy the same space.
+const QUEUE_MIN_HEIGHT = 260
 
 function stateColor(s: string): 'default' | 'info' | 'warning' | 'success' {
   switch (s) {
@@ -154,9 +159,11 @@ export function ActiveRequests({ compact = false }: { compact?: boolean } = {}) 
           'Cancel ends a request; its caller gets an error.'
         ) : undefined
       }
-      flush={answered && rows.length > 0}
-      dense={!answered || rows.length === 0}
+      flush={answered && !q.error}
     >
+      {/* Stable height: the panel never shrinks when the queue drains, so the
+          page under it does not jump. */}
+      <Box sx={{ minHeight: QUEUE_MIN_HEIGHT }}>
       {q.error ? (
         <Typography variant="body2" sx={{ color: C.warn }}>
           This box did not answer, so nothing here is current — it may still be serving:{' '}
@@ -166,36 +173,42 @@ export function ActiveRequests({ compact = false }: { compact?: boolean } = {}) 
         <Typography variant="body2" sx={{ color: C.textFaint }}>
           Asking this box what it is serving. Not an empty list — an unanswered question.
         </Typography>
-      ) : rows.length === 0 ? (
-        <Typography variant="body2" sx={{ color: C.textFaint }}>
-          Idle — no requests in flight.
-        </Typography>
       ) : (
         <TableContainer>
-          <Table size="small">
+          <Table
+            size="small"
+            sx={{ tableLayout: 'fixed', '& .MuiTableCell-root': { whiteSpace: 'nowrap' } }}
+          >
             <TableHead>
               <TableRow>
-                <TableCell align="right">Elapsed</TableCell>
-                <TableCell>State</TableCell>
-                <TableCell>Served</TableCell>
-                {!compact && <TableCell>Backend</TableCell>}
+                <TableCell align="right" sx={{ width: 90 }}>Elapsed</TableCell>
+                <TableCell sx={{ width: 110 }}>State</TableCell>
+                <TableCell sx={{ width: 300 }}>Served</TableCell>
+                {!compact && <TableCell sx={{ width: 160 }}>Backend</TableCell>}
                 {/* GROUP, not "Lane". The cell is `r.group` — the caller's
                     priority group. A lane is a different object in this product
                     (plan.md §3: a named, ordered fallback list over models), and
                     it is on screen at the same time in the Lanes panel, so the
                     old header taught a meaning that is wrong two panels away. */}
-                {!compact && <TableCell>Group</TableCell>}
-                <TableCell>Key</TableCell>
-                {!compact && <TableCell>Source</TableCell>}
-                {!compact && <TableCell>Path</TableCell>}
+                {!compact && <TableCell sx={{ width: 120 }}>Group</TableCell>}
+                <TableCell sx={{ width: 160 }}>Key</TableCell>
+                {!compact && <TableCell sx={{ width: 130 }}>Source</TableCell>}
+                {!compact && <TableCell sx={{ width: 200 }}>Path</TableCell>}
                 {/* Live output size. A reply still growing at tens of thousands
                     of chunks is not slow, it is looping — the distinction the
                     metadata-only view could not make. */}
-                <TableCell align="right">Output</TableCell>
-                <TableCell align="right" />
+                <TableCell align="right" sx={{ width: 110 }}>Output (chunks)</TableCell>
+                <TableCell align="right" sx={{ width: 90 }} />
               </TableRow>
             </TableHead>
             <TableBody>
+              {rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={compact ? 6 : 10} sx={{ color: C.textFaint }}>
+                    Queue empty — no requests in flight.
+                  </TableCell>
+                </TableRow>
+              )}
               {rows.map((r) => {
                 const started = Date.parse(r.startedAt)
                 const elapsed = Number.isFinite(started)
@@ -210,7 +223,7 @@ export function ActiveRequests({ compact = false }: { compact?: boolean } = {}) 
                       </Tooltip>
                     </TableCell>
                     <TableCell>
-                      {r.served}
+                      <Name max={150}>{r.served}</Name>
                       {r.streaming && (
                         <Chip size="small" variant="outlined" label="stream" sx={{ ml: 0.5 }} />
                       )}
@@ -220,13 +233,13 @@ export function ActiveRequests({ compact = false }: { compact?: boolean } = {}) 
                         </Tooltip>
                       )}
                     </TableCell>
-                    {!compact && <TableCell>{r.backend || '—'}</TableCell>}
-                    {!compact && <TableCell>{r.group || '—'}</TableCell>}
-                    <TableCell>{r.key || '—'}</TableCell>
+                    {!compact && <TableCell>{r.backend ? <Name max={150}>{r.backend}</Name> : '—'}</TableCell>}
+                    {!compact && <TableCell>{r.group ? <Name max={110}>{r.group}</Name> : '—'}</TableCell>}
+                    <TableCell>{r.key ? <Name max={150}>{r.key}</Name> : '—'}</TableCell>
                     {!compact && (
                       <TableCell sx={{ fontFamily: 'monospace' }}>{r.sourceIp || '—'}</TableCell>
                     )}
-                    {!compact && <TableCell>{r.path}</TableCell>}
+                    {!compact && <TableCell>{r.path ? <Name max={190}>{r.path}</Name> : '—'}</TableCell>}
                     <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                       <Tooltip
                         title={`${fmtInt(Number(r.bytesOut))} bytes relayed so far. For a streamed reply the chunk count is roughly the tokens generated — a normal answer is hundreds to a few thousand.`}
@@ -251,6 +264,7 @@ export function ActiveRequests({ compact = false }: { compact?: boolean } = {}) 
           </Table>
         </TableContainer>
       )}
+      </Box>
     </Panel>
   )
 }
