@@ -3828,6 +3828,21 @@ type corrallm_Settings {
   slotSimilarity: Float!
 }
 
+type corrallm_SlotBusyLevel {
+  """Slots in service (count), 1..slots. Time above the slot count (slots lowered within the window) counts at the top level."""
+  busy: Long!
+  """Completion tokens per second at this level, all slots together (tok/s). Placed on the decode span as tokPerSecTotal does."""
+  genTokPerSec: Float!
+  """genTokPerSec ÷ busy (tok/s per slot)."""
+  genTokPerSecPerSlot: Float!
+  """Prefill tokens (prompt − cached) processed per second at this level, all slots together (tok/s). A request's prefill tokens are spread over admitted → decode start."""
+  prefillTokPerSec: Float!
+  """prefillTokPerSec ÷ busy (tok/s per slot)."""
+  prefillTokPerSecPerSlot: Float!
+  """Wall-clock seconds in the window spent at this level. 0 = no data; the rates are then 0."""
+  seconds: Float!
+}
+
 type corrallm_SlotLoadOutputBody {
   """Unix millis the windows end at."""
   asOfMs: Long!
@@ -3866,6 +3881,8 @@ type corrallm_SlotLoadWindow {
   arrivalsPerMin: Float!
   """Mean slots busy over the window (slot-seconds held ÷ window seconds). A slot counts as held from the end of queue wait and cold load to the last byte — the span ServiceStats measures."""
   busySlotsAvg: Float!
+  """One entry per busy-slot level 1..slots: throughput while exactly that many slots were in service. Empty on the box total."""
+  byBusy: [corrallm_SlotBusyLevel!]!
   """Window length in minutes, ending now."""
   minutes: Long!
   """busySlotsAvg as a percent of the model's slots now (0–100; above 100 only if slots were lowered within the window)."""

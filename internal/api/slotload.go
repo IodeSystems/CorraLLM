@@ -47,6 +47,20 @@ type SlotLoadWindow struct {
 	Queued         int     `json:"queued" doc:"Arrivals that waited in the queue at all (wait > 0)."`
 	QueueWaitP50MS int64   `json:"queueWaitP50Ms" doc:"Median queue wait of the window's arrivals, milliseconds; a request still queued counts its wait so far. Includes callers who timed out of the queue."`
 	QueueWaitP90MS int64   `json:"queueWaitP90Ms" doc:"90th-percentile queue wait of the window's arrivals, milliseconds."`
+	// Throughput by how many slots were busy at the time.
+	ByBusy []SlotBusyLevel `json:"byBusy" doc:"One entry per busy-slot level 1..slots: throughput while exactly that many slots were in service. Empty on the box total."`
+}
+
+// SlotBusyLevel is the window's throughput while Busy slots were in service.
+// Rebuilt from row times (a sweep over admitted → end spans), so it is
+// approximate: a level's tokens are those placed on its seconds.
+type SlotBusyLevel struct {
+	Busy                    int     `json:"busy" doc:"Slots in service (count), 1..slots. Time above the slot count (slots lowered within the window) counts at the top level."`
+	Seconds                 float64 `json:"seconds" doc:"Wall-clock seconds in the window spent at this level. 0 = no data; the rates are then 0."`
+	PrefillTokPerSec        float64 `json:"prefillTokPerSec" doc:"Prefill tokens (prompt − cached) processed per second at this level, all slots together (tok/s). A request's prefill tokens are spread over admitted → decode start."`
+	PrefillTokPerSecPerSlot float64 `json:"prefillTokPerSecPerSlot" doc:"prefillTokPerSec ÷ busy (tok/s per slot)."`
+	GenTokPerSec            float64 `json:"genTokPerSec" doc:"Completion tokens per second at this level, all slots together (tok/s). Placed on the decode span as tokPerSecTotal does."`
+	GenTokPerSecPerSlot     float64 `json:"genTokPerSecPerSlot" doc:"genTokPerSec ÷ busy (tok/s per slot)."`
 }
 
 // SlotLoadRow is one local model, or the box total.
@@ -177,7 +191,7 @@ func percentileMS(xs []int64, p float64) int64 {
 
 // windowOfAgg renders an accumulator as the wire shape for a model with slots.
 func windowOfAgg(a *slotAgg, minutes, slots int) SlotLoadWindow {
-	w := SlotLoadWindow{Minutes: minutes}
+	w := SlotLoadWindow{Minutes: minutes, ByBusy: []SlotBusyLevel{}}
 	if a == nil {
 		return w
 	}
