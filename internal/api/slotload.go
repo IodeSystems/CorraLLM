@@ -178,6 +178,97 @@ func aggregateSlotLoad(spans []store.LoadSpan, live []liveSpan, from, to int64) 
 	return out
 }
 
+// busyLevels sweeps one model's service spans (admitted → end) over [from, to)
+// and reports, per busy level 1..slots, the seconds spent there and the prefill
+// and generated tokens placed on those seconds.
+//
+// A finished request's span splits at its decode start: end − completion ÷ its
+// decode rate (the split tokPerSecTotal uses), or, with no rate, its first byte
+// (arrival + ttfb) when the reply streamed (ttfb ≥ 100 ms before the end). Its
+// prefill tokens (prompt − cached) spread evenly over admitted → decode start,
+// its completion tokens over decode start → end. With no split point, prefill
+// tokens are dropped and completion tokens spread over the whole service span.
+// A live request holds a slot from its service start; its chunks so far spread
+// over service start → to, and its prefill is not known yet.
+//
+// More busy than slots (slots lowered within the window) counts at the top
+// level rather than being dropped: those seconds did happen.
+func busyLevels(spans []store.LoadSpan, live []liveSpan, from, to int64, slots int) []SlotBusyLevel {
+	out := []SlotBusyLevel{}
+	if slots <= 0 || to <= from {
+		return out
+	}
+	// An edge of a span: busy and token rates (tok/ms) change by these at t.
+	type edge struct {
+		t        int64
+		busy     int
+		pre, gen float64
+	}
+	var edges []edge
+	// add places [a, b) clipped to the window, rates already per full span.
+	add := func(a, b int64, busy int, pre, gen float64) {
+		a, b = max(a, from), min(b, to)
+		if b > a {
+			edges = append(edges, edge{a, busy, pre, gen}, edge{b, -busy, -pre, -gen})
+		}
+	}
+	for _, s := range spans {
+		arrival := s.EndMS - s.DwellMS
+		svcStart := min(arrival+s.QueuedMS+s.LoadMS, s.EndMS)
+		if s.EndMS <= svcStart {
+			continue
+		}
+		decStart := svcStart
+		if s.PredictedPerSec > 0 && s.CompletionTokens > 0 {
+			decStart = max(svcStart, s.EndMS-int64(float64(s.CompletionTokens)/s.PredictedPerSec*1000))
+		} else if s.TTFBMS > 0 && s.DwellMS-s.TTFBMS >= 100 {
+			decStart = min(max(svcStart, arrival+s.TTFBMS), s.EndMS)
+		}
+		add(svcStart, s.EndMS, 1, 0, 0)
+		if n := s.PromptTokens - s.CachedTokens; n > 0 && decStart > svcStart {
+			add(svcStart, decStart, 0, float64(n)/float64(decStart-svcStart), 0)
+		}
+		if s.CompletionTokens > 0 && s.EndMS > decStart {
+			add(decStart, s.EndMS, 0, 0, float64(s.CompletionTokens)/float64(s.EndMS-decStart))
+		}
+	}
+	for _, l := range live {
+		if l.ServiceStartMS <= 0 || to <= l.ServiceStartMS {
+			continue
+		}
+		add(l.ServiceStartMS, to, 1, 0, float64(l.Chunks)/float64(to-l.ServiceStartMS))
+	}
+	sort.Slice(edges, func(i, j int) bool { return edges[i].t < edges[j].t })
+
+	ms := make([]float64, slots+1)
+	pre := make([]float64, slots+1)
+	gen := make([]float64, slots+1)
+	busy, preRate, genRate, last := 0, 0.0, 0.0, from
+	for _, e := range edges {
+		if dt := float64(e.t - last); dt > 0 && busy > 0 {
+			k := min(busy, slots)
+			ms[k] += dt
+			pre[k] += dt * preRate
+			gen[k] += dt * genRate
+		}
+		last = e.t
+		busy += e.busy
+		preRate += e.pre
+		genRate += e.gen
+	}
+	for k := 1; k <= slots; k++ {
+		lv := SlotBusyLevel{Busy: k, Seconds: ms[k] / 1000}
+		if lv.Seconds > 0 {
+			lv.PrefillTokPerSec = pre[k] / lv.Seconds
+			lv.GenTokPerSec = gen[k] / lv.Seconds
+			lv.PrefillTokPerSecPerSlot = lv.PrefillTokPerSec / float64(k)
+			lv.GenTokPerSecPerSlot = lv.GenTokPerSec / float64(k)
+		}
+		out = append(out, lv)
+	}
+	return out
+}
+
 // percentileMS is the nearest-rank percentile of xs (p in 0..1); 0 when empty.
 func percentileMS(xs []int64, p float64) int64 {
 	if len(xs) == 0 {
@@ -288,6 +379,14 @@ func (h *Handlers) SlotLoad(_ context.Context, _ *SlotLoadInput) (*SlotLoadOutpu
 	for _, l := range live {
 		include[l.Model] = true
 	}
+	spansOf := map[string][]store.LoadSpan{}
+	for _, s := range spans {
+		spansOf[s.Served] = append(spansOf[s.Served], s)
+	}
+	liveOf := map[string][]liveSpan{}
+	for _, l := range live {
+		liveOf[l.Model] = append(liveOf[l.Model], l)
+	}
 	byBackend := map[string]struct{ capacity, active, waiting int }{}
 	if h.Sched != nil {
 		for _, b := range h.Sched.Snapshot().Backends {
@@ -342,7 +441,9 @@ func (h *Handlers) SlotLoad(_ context.Context, _ *SlotLoadInput) (*SlotLoadOutpu
 		}
 		for i, mins := range slotLoadWindows {
 			a := aggs[i][name]
-			r.Windows = append(r.Windows, windowOfAgg(a, mins, r.Slots))
+			w := windowOfAgg(a, mins, r.Slots)
+			w.ByBusy = busyLevels(spansOf[name], liveOf[name], now-int64(mins)*60_000, now, r.Slots)
+			r.Windows = append(r.Windows, w)
 			if a != nil {
 				t := totalAggs[i]
 				t.busyMS += a.busyMS

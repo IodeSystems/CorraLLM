@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import { Box, Stack, Tooltip, Typography } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material'
+import { graphql } from '@/gql'
+import { gqlClient } from '@/gqlClient'
 import { useModelStats } from '@/ModelStats'
 import { TimeWindowPicker, windowPhrase, type TimeWindow } from '@/TimeWindow'
 import { C } from '@/theme'
@@ -18,6 +21,96 @@ export type LaunchFacts = {
 
 // GraphQL Long fields arrive as strings.
 const int = (n: number | string) => Math.round(Number(n)).toLocaleString()
+
+const ModelSlotLoadDoc = graphql(/* GraphQL */ `
+  query ModelSlotLoad {
+    corrallm {
+      slotLoad {
+        models {
+          model
+          slots
+          windows {
+            minutes
+            byBusy {
+              busy
+              seconds
+              prefillTokPerSec
+              prefillTokPerSecPerSlot
+              genTokPerSec
+              genTokPerSecPerSlot
+            }
+          }
+        }
+      }
+    }
+  }
+`)
+
+/**
+ * Prefill and generation tok/s by how many slots were busy, over slotLoad's
+ * longest fixed window (live traffic, not a bench). Hidden for a model with no
+ * slot-load row (remote, or not resident and no recent traffic).
+ */
+function BusySlotThroughput({ name }: { name: string }) {
+  const q = useQuery({
+    queryKey: ['modelSlotLoad'],
+    queryFn: () => gqlClient.request(ModelSlotLoadDoc),
+    refetchInterval: 10000,
+  })
+  const row = q.data?.corrallm?.slotLoad?.models.find((m) => m.model === name)
+  const w = row?.windows[row.windows.length - 1]
+  if (!w || w.byBusy.length === 0) return null
+  const tps = (v: number, has: boolean, unit: string) => (has ? `${int(v)} ${unit}` : '—')
+  const cell = { fontFamily: 'monospace' }
+  return (
+    <Box sx={{ mt: 1.5 }}>
+      <Tooltip title="Rebuilt from request times: each second of the window is put at the number of slots in service then. A request's new prompt tokens (prompt − cached) are spread over its prefill, its completion tokens over its decode. Aggregate = all busy slots together; per slot = aggregate ÷ busy slots. Approximate.">
+        <Typography variant="caption" sx={{ color: C.textMuted, display: 'block' }}>
+          Throughput by busy slots, last {w.minutes} min (live traffic)
+        </Typography>
+      </Tooltip>
+      <Table size="small" sx={{ width: 'auto', '& td, & th': { px: 1, py: 0.25 } }}>
+        <TableHead>
+          <TableRow>
+            <TableCell>Busy slots</TableCell>
+            <TableCell align="right">Sample</TableCell>
+            <TableCell align="right">Prefill, aggregate</TableCell>
+            <TableCell align="right">Prefill, per slot</TableCell>
+            <TableCell align="right">Generation, aggregate</TableCell>
+            <TableCell align="right">Generation, per slot</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {w.byBusy.map((l) => {
+            const has = l.seconds > 0
+            return (
+              <TableRow key={l.busy}>
+                <TableCell sx={cell}>
+                  {l.busy} of {row.slots} slots
+                </TableCell>
+                <TableCell align="right" sx={cell}>
+                  {has ? `${l.seconds.toFixed(1)} s` : '—'}
+                </TableCell>
+                <TableCell align="right" sx={cell}>
+                  {tps(l.prefillTokPerSec, has, 'tok/s')}
+                </TableCell>
+                <TableCell align="right" sx={cell}>
+                  {tps(l.prefillTokPerSecPerSlot, has, 'tok/s per slot')}
+                </TableCell>
+                <TableCell align="right" sx={cell}>
+                  {tps(l.genTokPerSec, has, 'tok/s')}
+                </TableCell>
+                <TableCell align="right" sx={cell}>
+                  {tps(l.genTokPerSecPerSlot, has, 'tok/s per slot')}
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+    </Box>
+  )
+}
 
 /** "q8_0", or "f16 (default)" when llama-server was not told, or "—". */
 function kv(t: string, llama: boolean): string {
@@ -157,6 +250,7 @@ export function ModelSummary({
           )}
         </Typography>
       )}
+      <BusySlotThroughput name={name} />
     </Box>
   )
 }

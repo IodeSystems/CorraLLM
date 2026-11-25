@@ -122,7 +122,8 @@ func TestSlotLoadHandler(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now().UnixMilli()
 	for _, a := range []store.Activity{
-		{TS: now - 1_000, Served: "local-a", Path: "/v1/chat/completions", Status: 200, DwellMS: 30_000, CompletionTokens: 780, PredictedPerSec: 78},
+		{TS: now - 1_000, Served: "local-a", Path: "/v1/chat/completions", Status: 200, DwellMS: 30_000, CompletionTokens: 780, PredictedPerSec: 78,
+			PromptTokens: 1_300, CachedTokens: 100},
 		{TS: now - 2_000, Served: "local-b", Path: "/v1/chat/completions", Status: 200, DwellMS: 10_000, QueuedMS: 3_000},
 		{TS: now - 1_000, Served: "remote-c", Path: "/v1/chat/completions", Status: 200, DwellMS: 5_000},
 		{TS: now - 20*60_000, Served: "local-a", Path: "/v1/chat/completions", Status: 200, DwellMS: 5_000},
@@ -163,4 +164,113 @@ func TestSlotLoadHandler(t *testing.T) {
 	}
 	// Total occupancy over 15 min: (30 s + 7 s) slot-seconds / (4 slots × 900 s).
 	near(t, "total 15m occupancy", b.Total.Windows[1].OccupancyPct, 100*37.0/(4*900))
+	// By busy level: 30 s at 1 slot; 1200 new prompt tokens over the 20 s
+	// prefill, 780 over the 10 s decode, both spread over the level's 30 s.
+	lv := a.Windows[0].ByBusy
+	if len(lv) != 3 {
+		t.Fatalf("local-a byBusy = %+v, want 3 levels", lv)
+	}
+	near(t, "byBusy@1 seconds", lv[0].Seconds, 30)
+	near(t, "byBusy@1 prefill", lv[0].PrefillTokPerSec, 40)
+	near(t, "byBusy@1 gen", lv[0].GenTokPerSec, 26)
+	if len(b.Total.Windows[0].ByBusy) != 0 {
+		t.Errorf("total byBusy = %+v, want empty", b.Total.Windows[0].ByBusy)
+	}
+}
+
+// span is a finished request that held its slot from start to end (ms), no queue.
+func span(start, end int64, completion int64) store.LoadSpan {
+	return store.LoadSpan{Served: "m", EndMS: end, DwellMS: end - start, CompletionTokens: completion}
+}
+
+// Three nested requests on a 3-slot model: 20 s at each level. Each decodes at
+// 10 tok/s over its whole span (no rate reported, so no prefill split), so
+// output is 10 tok/s per busy slot at every level.
+func TestBusyLevelsOverlap(t *testing.T) {
+	spans := []store.LoadSpan{
+		span(0, 60_000, 600),      // 1 slot 0–10 s and 50–60 s
+		span(10_000, 50_000, 400), // 2 slots 10–20 s and 40–50 s
+		span(20_000, 40_000, 200), // 3 slots 20–40 s
+	}
+	lv := busyLevels(spans, nil, 0, 60_000, 3)
+	if len(lv) != 3 {
+		t.Fatalf("levels = %d, want 3", len(lv))
+	}
+	for i, l := range lv {
+		k := float64(i + 1)
+		if l.Busy != i+1 {
+			t.Errorf("level %d: busy = %d", i, l.Busy)
+		}
+		near(t, "seconds", l.Seconds, 20)
+		near(t, "genTokPerSec", l.GenTokPerSec, 10*k)
+		near(t, "genTokPerSecPerSlot", l.GenTokPerSecPerSlot, 10)
+		near(t, "prefillTokPerSec", l.PrefillTokPerSec, 0)
+	}
+}
+
+// Prefill tokens (prompt − cached) go on admitted → decode start, completion
+// tokens on decode start → end. Service 0–40 s; 600 tokens at 60 tok/s decode
+// 30–40 s; 3000 new prompt tokens over 0–30 s = 100 tok/s.
+func TestBusyLevelsPrefillDecodeSplit(t *testing.T) {
+	s := store.LoadSpan{Served: "m", EndMS: 40_000, DwellMS: 40_000, CompletionTokens: 600, PredictedPerSec: 60,
+		PromptTokens: 3500, CachedTokens: 500}
+	l := busyLevels([]store.LoadSpan{s}, nil, 0, 30_000, 1)[0]
+	near(t, "prefill window: seconds", l.Seconds, 30)
+	near(t, "prefill window: prefill", l.PrefillTokPerSec, 100)
+	near(t, "prefill window: gen", l.GenTokPerSec, 0)
+	l = busyLevels([]store.LoadSpan{s}, nil, 30_000, 60_000, 1)[0]
+	near(t, "decode window: seconds", l.Seconds, 10)
+	near(t, "decode window: prefill", l.PrefillTokPerSec, 0)
+	near(t, "decode window: gen", l.GenTokPerSec, 60)
+
+	// No decode rate: the first byte (arrival + ttfb) splits instead.
+	s.PredictedPerSec, s.TTFBMS = 0, 10_000
+	l = busyLevels([]store.LoadSpan{s}, nil, 0, 40_000, 1)[0]
+	near(t, "ttfb: prefill", l.PrefillTokPerSec, 3000.0/40)
+	near(t, "ttfb: gen", l.GenTokPerSec, 600.0/40)
+	l = busyLevels([]store.LoadSpan{s}, nil, 0, 10_000, 1)[0]
+	near(t, "ttfb prefill only", l.PrefillTokPerSec, 300)
+
+	// Non-streamed (first byte = whole answer): no split, prefill dropped.
+	s.TTFBMS = 39_950
+	l = busyLevels([]store.LoadSpan{s}, nil, 0, 40_000, 1)[0]
+	near(t, "no split: prefill", l.PrefillTokPerSec, 0)
+	near(t, "no split: gen", l.GenTokPerSec, 15)
+}
+
+// A level the window never reached reports 0 seconds and 0 rates; the slice
+// always has one entry per slot. No slots: no levels.
+func TestBusyLevelsEmpty(t *testing.T) {
+	lv := busyLevels([]store.LoadSpan{span(0, 10_000, 100)}, nil, 0, 60_000, 3)
+	near(t, "level 1 seconds", lv[0].Seconds, 10)
+	for _, l := range lv[1:] {
+		if l.Seconds != 0 || l.GenTokPerSec != 0 || l.PrefillTokPerSec != 0 {
+			t.Errorf("level %d: %+v, want zeros", l.Busy, l)
+		}
+	}
+	if got := busyLevels(nil, nil, 0, 60_000, 3); len(got) != 3 || got[0].Seconds != 0 {
+		t.Errorf("no spans: %+v", got)
+	}
+	if got := busyLevels(nil, nil, 0, 60_000, 0); len(got) != 0 {
+		t.Errorf("0 slots: %d levels, want 0", len(got))
+	}
+	// Queue time holds no slot: 20 s queued + 10 s served is 10 s at level 1.
+	q := span(0, 30_000, 0)
+	q.QueuedMS = 20_000
+	near(t, "queued", busyLevels([]store.LoadSpan{q}, nil, 0, 60_000, 1)[0].Seconds, 10)
+}
+
+// More busy than slots counts at the top level; a live request holds a slot
+// and its chunks count as generated tokens.
+func TestBusyLevelsOverflowAndLive(t *testing.T) {
+	spans := []store.LoadSpan{span(0, 10_000, 0), span(0, 10_000, 0), span(0, 10_000, 0)}
+	lv := busyLevels(spans, nil, 0, 60_000, 2)
+	near(t, "overflow at top", lv[1].Seconds, 10)
+	near(t, "nothing at 1", lv[0].Seconds, 0)
+
+	live := []liveSpan{{Model: "m", ServiceStartMS: 50_000, Chunks: 200}}
+	lv = busyLevels([]store.LoadSpan{span(40_000, 60_000, 0)}, live, 0, 60_000, 2)
+	near(t, "live: level 1", lv[0].Seconds, 10)
+	near(t, "live: level 2", lv[1].Seconds, 10)
+	near(t, "live: gen at 2", lv[1].GenTokPerSec, 20)
 }
