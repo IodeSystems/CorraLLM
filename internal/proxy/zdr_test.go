@@ -418,3 +418,23 @@ func TestZDRDropsBackendErrorText(t *testing.T) {
 		t.Errorf("plain error = %q", a.Error)
 	}
 }
+
+func TestUsageCostInCapabilities(t *testing.T) {
+	h, _ := zdrRig(t, map[string]config.Model{"loc": {Type: "chat"}}, nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	var caps map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &caps); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := caps["usage_cost"].(map[string]any)
+	f, _ := u["fields"].(map[string]any)
+	for _, k := range []string{"cost", "cost_source", "cost_currency"} {
+		if _, ok := f[k]; !ok {
+			t.Errorf("usage_cost.fields lacks %s", k)
+		}
+	}
+	if s, _ := f["cost_currency"].(string); !strings.Contains(s, `"USD"`) {
+		t.Errorf("cost_currency doc = %q", s)
+	}
+}

@@ -2207,6 +2207,10 @@ dropped when active. `replyCost` and the row share `classCost`; tests hold body 
   gets no cost; a strict client rejecting unknown usage fields; local figure is the old
   coefficient estimate (ed07348: overstates generation).
 - **blocking decisions:** none.
+- **11-25 addendum:** `usage.cost_currency: "USD"` added beside `cost_source` (upstream's own value
+  kept), and documented as `usage_cost` in /v1/capabilities. Why: agentkit v0.41.1 tags cost as
+  USD only on an x-litellm cost header or an openrouter.ai base URL, so dun (JetBrains Air) showed
+  no price. Owner picked the body field over a header; the header would miss streamed replies.
 - **optional extensions:** measured per-request energy (request span × card draw, split by
   concurrency) → `cost_source: energy-measured`; a trailer for clients that never parse bodies.
 

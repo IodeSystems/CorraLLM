@@ -22,6 +22,20 @@ const (
 	costUnpriced     = "unpriced"        // no rates and no energy figures: $0
 )
 
+// costCurrency is the unit of every reply's usage.cost: always USD.
+const costCurrency = "USD"
+
+// costContract is the /v1/capabilities entry for the usage cost fields.
+var costContract = map[string]any{
+	"description": "corrallm adds these fields to the `usage` object of an inference reply (streamed: the usage event), where it has a figure. An upstream's own value for a field is kept; a missing field is added.",
+	"fields": map[string]string{
+		"cost":          "The request's cost as a number in the currency named by cost_currency. A bill or an estimate: read cost_source.",
+		"cost_source":   "Where `cost` comes from: " + costFromProvider + " (the upstream reported it, e.g. OpenRouter's usage.cost), " + costFromEstimate + " (worked out from Claude's token counts, not billed by anyone), " + costFromPrices + " (a paid type's per-token rates), " + costFromEnergy + " (this box's watts-per-token coefficients, not a meter reading), " + costFromFree + " (a declared free tier: 0), " + costUnpriced + " (no rates and no energy figures: 0).",
+		"cost_currency": "The unit of `cost`. Always \"" + costCurrency + "\".",
+	},
+	"cost_sources": []string{costFromProvider, costFromEstimate, costFromPrices, costFromEnergy, costFromFree, costUnpriced},
+}
+
 // classCost splits a text request's $ into cached, processed and generated.
 //
 // Provider-reported cost wins when present (OpenRouter): treat it as the
@@ -92,7 +106,7 @@ func (p *Proxy) replyCost(backend config.Model, u usage, loadCost float64) (floa
 const costWindow = 64 << 10
 
 // costWriter adds corrallm's figure for the request to the usage object the
-// caller receives: "cost" in USD and "cost_source". OpenRouter already sends
+// caller receives: "cost" in USD, "cost_source" and "cost_currency". OpenRouter already sends
 // usage.cost, so one client parser reads every model's cost.
 //
 // IT SITS OUTSIDE statusCapture, like the STT writers: the capture keeps the
@@ -271,7 +285,7 @@ func objectAfter(b []byte, key string) (int, int, bool) {
 	return j, j + int(dec.InputOffset()), true
 }
 
-// withCost inserts "cost" and "cost_source" before the usage object's closing
+// withCost inserts "cost", "cost_source" and "cost_currency" before the usage object's closing
 // brace. An upstream's own "cost" is kept (it is what the figure is); only the
 // source is added. The reasoning count goes into completion_tokens_details,
 // created when absent; an upstream's own reasoning_tokens is kept.
@@ -292,6 +306,10 @@ func (c *costWriter) withCost(b []byte, u usage) []byte {
 	}
 	if _, ok := have["cost_source"]; !ok {
 		add = append(add, `"cost_source":"`+source+`"`)
+	}
+	// The unit of "cost", whoever supplied the figure.
+	if _, ok := have["cost_currency"]; !ok {
+		add = append(add, `"cost_currency":"`+costCurrency+`"`)
 	}
 	// anthropic_usage carries the full Anthropic usage object so a meter that
 	// prices cache writes (5m/1h) and thinking tokens can read them without a

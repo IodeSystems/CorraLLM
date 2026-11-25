@@ -61,6 +61,7 @@ func costCase(t *testing.T, cfg func(*config.Config), reqBody, ct string, status
 type costUsage struct {
 	Cost       *float64 `json:"cost"`
 	CostSource string   `json:"cost_source"`
+	Currency   string   `json:"cost_currency"`
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
@@ -81,6 +82,9 @@ func TestCostInjectedNonStreaming(t *testing.T) {
 	}
 	if r.Usage.CostSource != costFromEnergy {
 		t.Errorf("source = %q, want %q", r.Usage.CostSource, costFromEnergy)
+	}
+	if r.Usage.Currency != "USD" {
+		t.Errorf("cost_currency = %q, want USD", r.Usage.Currency)
 	}
 	if cl := rec.Header().Get("Content-Length"); cl != "" && cl != itoa(rec.Body.Len()) {
 		t.Errorf("Content-Length %s describes the backend's body, sent %d", cl, rec.Body.Len())
@@ -111,7 +115,7 @@ func TestCostInjectedStreaming(t *testing.T) {
 		if err := json.Unmarshal([]byte(data), &r); err != nil {
 			t.Fatalf("usage event not JSON: %v: %s", err, data)
 		}
-		found = r.Usage.Cost != nil && near(*r.Usage.Cost, a.CostUSD) && r.Usage.CostSource == costFromEnergy
+		found = r.Usage.Cost != nil && near(*r.Usage.Cost, a.CostUSD) && r.Usage.CostSource == costFromEnergy && r.Usage.Currency == "USD"
 	}
 	if !found || a.CostUSD <= 0 {
 		t.Errorf("no usage event with cost %v: %q", a.CostUSD, got)
@@ -146,7 +150,8 @@ func TestCostInjectedLargeBody(t *testing.T) {
 func TestCostInjectedKeepsProviderCost(t *testing.T) {
 	rec, a := costCase(t, nil, `{"model":"mock"}`, "application/json", 200,
 		`{"usage":{"prompt_tokens":10,"completion_tokens":5,"cost":0.0042}}`)
-	if got := rec.Body.String(); strings.Count(got, `"cost":`) != 1 || !strings.Contains(got, `"cost_source":"provider"`) {
+	if got := rec.Body.String(); strings.Count(got, `"cost":`) != 1 || !strings.Contains(got, `"cost_source":"provider"`) ||
+		strings.Count(got, `"cost_currency":"USD"`) != 1 {
 		t.Errorf("body = %s", got)
 	}
 	if !near(a.CostUSD, 0.0042) {
@@ -166,7 +171,7 @@ func TestCostNotInjectedIntoErrors(t *testing.T) {
 func TestWithCostEmptyUsage(t *testing.T) {
 	c := &costWriter{price: func(usage) (float64, string) { return 0.5, costFromPrices }}
 	got := string(c.withCost([]byte(`{"usage":{}}`), usage{}))
-	if got != `{"usage":{"cost":0.5,"cost_source":"price-table"}}` {
+	if got != `{"usage":{"cost":0.5,"cost_source":"price-table","cost_currency":"USD"}}` {
 		t.Errorf("got %s", got)
 	}
 }

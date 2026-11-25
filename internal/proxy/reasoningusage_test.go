@@ -90,9 +90,9 @@ func TestWithCostNestsReasoningTokens(t *testing.T) {
 	c := &costWriter{price: func(usage) (float64, string) { return 0.5, costFromPrices },
 		reasoning: func(usage) (int, bool) { return 7, true }}
 	for in, want := range map[string]string{
-		`{"usage":{"completion_tokens_details":{}}}`:                 `{"usage":{"completion_tokens_details":{"reasoning_tokens":7},"cost":0.5,"cost_source":"price-table"}}`,
-		`{"usage":{"completion_tokens_details":{"audio_tokens":0}}}`: `{"usage":{"completion_tokens_details":{"audio_tokens":0,"reasoning_tokens":7},"cost":0.5,"cost_source":"price-table"}}`,
-		`{"usage":{}}`: `{"usage":{"cost":0.5,"cost_source":"price-table","completion_tokens_details":{"reasoning_tokens":7}}}`,
+		`{"usage":{"completion_tokens_details":{}}}`:                 `{"usage":{"completion_tokens_details":{"reasoning_tokens":7},"cost":0.5,"cost_source":"price-table","cost_currency":"USD"}}`,
+		`{"usage":{"completion_tokens_details":{"audio_tokens":0}}}`: `{"usage":{"completion_tokens_details":{"audio_tokens":0,"reasoning_tokens":7},"cost":0.5,"cost_source":"price-table","cost_currency":"USD"}}`,
+		`{"usage":{}}`: `{"usage":{"cost":0.5,"cost_source":"price-table","cost_currency":"USD","completion_tokens_details":{"reasoning_tokens":7}}}`,
 	} {
 		b := []byte(in)
 		u, _ := usageIn(b)

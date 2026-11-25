@@ -3725,6 +3725,8 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"zdr": p.zdrContract(),
 		// The long-wait contract for stream:true (ssekeepalive.go).
 		"stream_keepalive": streamKeepAliveContract(p.config().Scheduler),
+		// usage.cost, cost_source, cost_currency (costinject.go).
+		"usage_cost": costContract,
 		// What corrallm adds to every inference reply (chat, completions,
 		// /v1/messages, embeddings, rerank, audio, images), streamed or not.
 		"response_headers": map[string]any{
