@@ -777,8 +777,20 @@ rev_eq() {
 
 emit_upstream() {
     local localrev=$1
-    local rhead; rhead=$(remote_head "${TOOL_URL:?}" "${TOOL_REF:?}")
-    local pin=${TOOL_PIN:-}
+    local pin=${TOOL_PIN:-} rhead=""
+
+    # A commit sha in `ref` is a pin. `git ls-remote <url> <sha>` matches ref
+    # NAMES, never commits, so it answers empty for every sha — and that empty
+    # answer was reported as "could not reach github" while the drift check
+    # compared against nothing (box1 11-17..11-24: ref ad9d9e8f…, no scheduled
+    # build for a week, every check red). A commit never moves, so there is no
+    # branch to ask about: hold at it and skip the round trip.
+    if [ -z "$pin" ] && is_sha "${TOOL_REF:?}"; then
+        pin=$(printf '%s' "$TOOL_REF" | tr 'A-F' 'a-f')
+        say "ref is a commit sha: pinned at $pin; no remote check"
+    else
+        rhead=$(remote_head "${TOOL_URL:?}" "${TOOL_REF:?}")
+    fi
 
     # WHAT SHOULD BE INSTALLED is the pin when there is one, and the tracked
     # ref's head otherwise. That is the difference a pin exists to make: a held

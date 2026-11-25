@@ -409,3 +409,38 @@ func TestAStaleAgentIsUnaffectedWhenNothingIsPinned(t *testing.T) {
 		t.Error("flagged a host that is not being asked anything about a pin")
 	}
 }
+
+// A commit sha in `ref` is a pin. `git ls-remote <url> <sha>` matches ref names,
+// never commits, so it answers empty for every sha; that empty answer used to
+// come back as "could not reach <url>" and the drift check compared against
+// nothing, so no scheduled build ever ran (box1 11-17..11-24). The remote is
+// unreachable here on purpose: a sha ref must not need it.
+func TestAShaRefIsPinnedWithoutARemoteCheck(t *testing.T) {
+	requireBash(t)
+	_, shas := gitRepo(t, 2)
+	held := shas[0]
+
+	spec := managed(installed(t, held))
+	spec.URL, spec.Ref = filepath.Join(t.TempDir(), "nope.git"), strings.ToUpper(held)
+
+	u := upstreamOf(t, spec)
+	if u.Error != "" {
+		t.Fatalf("a sha ref reported an error: %q", u.Error)
+	}
+	if u.Behind {
+		t.Fatalf("installed at the sha ref and reported behind: %+v", u)
+	}
+	if u.Pin != held {
+		t.Fatalf("pin should be the ref, lowercased; got %q", u.Pin)
+	}
+	if u.RemoteHead != "" {
+		t.Fatalf("a sha ref has no remote head to ask for, got %q", u.RemoteHead)
+	}
+
+	// Installed elsewhere, the sha ref is the target: a build is owed.
+	spec2 := managed(installed(t, shas[1]))
+	spec2.URL, spec2.Ref = spec.URL, held
+	if u2 := upstreamOf(t, spec2); !u2.Behind {
+		t.Fatalf("installed at another commit than the sha ref and behind is false: %+v", u2)
+	}
+}
