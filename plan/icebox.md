@@ -256,3 +256,12 @@ p4 · p5 · p6 · p7 · p8a (thread-safe getters) · p8b (parallel sampling) · 
 and p6 before p7 because p5 builds on p4 (victim(), evict reasons, metrics struct) and p7 on p6 (checkpoint claims, peek()).
 Draft PRs #10-#21 (stacked); #1-#9 closed as superseded. Backups: tag pre-reorder-2026-11-16, archive/2026-11-16/*.
 Production patches/ unchanged (still p1..p10 by file name).
+
+## llama.cpp upstream scan 11-25 (base 79c69f4b0, master eb5657509, 38 behind)
+Nothing merged since base touches qwen35/GDN/MTP/server; no p1–p11 patch merged upstream (none droppable). Candidates for a P87-style trial build (KLD + live A/B):
+- open #32771 server: stale slot tokens after stop inside accepted draft → hybrid full reprocess (conflicts p1/p2/p6).
+- open #32899 CUDA FA MMA NaN on fully-masked tiles (kv-unified + p9 path).
+- open #31750 KV-only MTP draft catch-up graphs (qwen35; -2..4 % on Vulkan, no NVIDIA numbers).
+- merged #30318 seq state restore ON_DEVICE fix; #30685 async input copies (measure).
+- watch: #32337 ragged GDN batching (RFC), #32358 cross-slot prefix (vs p6), #29143 d2t trim (vs p11), #31802 fused q8_0 FA (vs p9).
+- rebase cost: merged #32901 FA refactor conflicts p9 in fattn.cu.
