@@ -18,6 +18,20 @@ to find.
 
 # Engine
 
+### ✅ P90 — agentkit v0.28.0 → v0.43.0 (provider-keyed capability records) — 2026-11-26
+Owner 11-26 "Port. Go." agentkit-5c: v0.43.0 keys capability records endpoint+model+provider (provider from X-Corrallm-Served +
+OpenRouter body provider / error.metadata.provider_name). Port: internal/proxy/capability.go + internal/store/capability.go call
+(*llm.Client).LearnResponseFrom(sent, status, h, respBody) (agentkit llm/capabilities_passthrough.go:57); records gain provider;
+facts under served model id, not "". Known break: v0.42 agent.ToolDispatcher returns llm.ToolResult → internal/bench/judge.
+- ✅ port b5ff1a4 (bump; ToolDispatcher → llm.TextResult at 4 sites: judge assertions.go:152, judge.go:338, run.go:1394, :1661) +
+  d089b08 (capability.provider column, key endpoint+model+provider+key; old rows migrated to provider ""; LearnResponseFrom gets
+  upstream headers before corrallm's own X-Corrallm-Served). Both builds + GOWORK=off tests pass. ✅ audit 11-26: no findings (migration atomic+idempotent, live table 2 rows; serving imports only llm + loopdetector, unchanged behavior). ✅ LIVE 11-26 v0.3.0-166-g88afb73 (handoff); 2 capability rows migrated (provider ""); 261×200 in the 10 min after.
+  Found vs agentkit-5c: direct remotes (Fireworks/OpenRouter) still learn under provider "" unless the error names
+  metadata.provider_name; OpenRouter success-body provider not seen (raw tap keeps no success body). Bench client gains
+  agentkit's 1 resend after a learning refusal, stall timeouts 15 m/5 m, ErrEmptyReply, probe tries effort max (+1 paid call).
+**next:** port. **risks:** 15 minors of drift (other API changes); stored capability rows keyed "" need migration or re-learn.
+**blocking decisions:** none. **optional extensions:** none.
+
 ## ✅ P51 — production 2-8x slower after the OS upgrade: builds linked the distro's CUDA 12.4 — 2026-10-06
 
 Owner noticed tp/s 172. Live: from 2026-10-05 00:08 (first spawn on the first build compiled after the
