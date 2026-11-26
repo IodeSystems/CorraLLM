@@ -2026,7 +2026,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// KV-pool accounting (P89). The refusal text is parsed from the raw
 		// reply: errReason may be the ZDR placeholder, and the sizes are numbers.
 		var kvErrText string
-		kvFullSeen := bytes.Contains(sc.buf, []byte(kvFullText)) || bytes.Contains(sc.tail, []byte(kvFullText))
+		kvFullSeen := kvFullReply(status, sc.buf, sc.tail)
 		if kvAsk != nil && status == http.StatusBadRequest {
 			kvErrText = upstreamErrorText(sc.buf)
 		}

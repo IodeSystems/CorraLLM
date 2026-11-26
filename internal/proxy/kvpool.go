@@ -157,6 +157,35 @@ func peekKVFull(resp *http.Response) bool {
 	return strings.Contains(upstreamErrorText(head), kvFullText)
 }
 
+// kvFullReply reports whether a reply (status, the captured head buf and end
+// tail) carried llama-server's KV-full failure in its error shape: a status of
+// 400 or more with the text in the error body, or an SSE data frame holding an
+// error object once a stream started (the status is 200 then). The text alone
+// is not enough: a 200 reply may quote it as content.
+func kvFullReply(status int, buf, tail []byte) bool {
+	if !bytes.Contains(buf, []byte(kvFullText)) && !bytes.Contains(tail, []byte(kvFullText)) {
+		return false
+	}
+	if status >= http.StatusBadRequest {
+		return true
+	}
+	for _, part := range [][]byte{buf, tail} {
+		for _, line := range bytes.Split(part, []byte("\n")) {
+			frame, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+			if !ok || !bytes.Contains(frame, []byte(kvFullText)) {
+				continue
+			}
+			var f struct {
+				Error json.RawMessage `json:"error"`
+			}
+			if json.Unmarshal(frame, &f) == nil && len(f.Error) > 0 && strings.Contains(upstreamErrorText(frame), kvFullText) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // kvNeed is a's tokens for a log line; 0 without an ask.
 func kvNeed(a *sched.KVAsk) int {
 	if a == nil {

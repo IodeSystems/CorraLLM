@@ -261,3 +261,28 @@ func TestKVRowContextRefusal(t *testing.T) {
 		t.Fatalf("kv rows %+v, want one refusal 89653 / 86016", rows)
 	}
 }
+
+func TestKVFullReply(t *testing.T) {
+	errJSON := []byte(`{"error":{"code":500,"message":"Context size has been exceeded.","type":"server_error"}}`)
+	sseErr := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: " + string(errJSON) + "\n\n")
+	quoted := []byte(`{"choices":[{"message":{"content":"The server said: Context size has been exceeded."}}]}`)
+	quotedSSE := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"Context size has been exceeded.\"}}]}\n\n")
+	cases := []struct {
+		name      string
+		status    int
+		buf, tail []byte
+		want      bool
+	}{
+		{"500 json error", 500, errJSON, nil, true},
+		{"200 sse error frame in buf", 200, sseErr, nil, true},
+		{"200 sse error frame in tail", 200, []byte("data: {}\n\n"), sseErr, true},
+		{"200 quoted in content", 200, quoted, nil, false},
+		{"200 quoted in sse delta", 200, quotedSSE, nil, false},
+		{"200 no text", 200, []byte(`{"ok":1}`), nil, false},
+	}
+	for _, c := range cases {
+		if got := kvFullReply(c.status, c.buf, c.tail); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
