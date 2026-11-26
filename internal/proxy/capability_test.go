@@ -200,6 +200,61 @@ func TestCapabilityRecordsSurviveRestart(t *testing.T) {
 	}
 }
 
+// agentkit v0.43 keeps a record per route. The route is the backend's own
+// X-Corrallm-Served (an upstream corrallm's lane member), not the name this
+// corrallm sets on its reply; each route's facts are stored under it and
+// seeded back into that route's record on restart.
+func TestCapabilityFactsKeepTheirRoute(t *testing.T) {
+	treatAsRemote(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(HeaderServed, "glm-member-a")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, glmThinkingOnly)
+	}))
+	t.Cleanup(up.Close)
+	path := t.TempDir() + "/corrallm.db"
+	st, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := map[string]config.Model{"glm": remoteModel(t, up.URL)}
+	h, _ := capRig(t, st, models)
+	rec := postCapChat(h, `{"model":"glm","reasoning_effort":"none","messages":[{"role":"user","content":"hi"}]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("request: %d %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get(HeaderServed); got != "glm" {
+		t.Fatalf("reply %s = %q, want this corrallm's own name glm", HeaderServed, got)
+	}
+	f := factsOf(t, st)[llm.CapReasoningThinkingOnly]
+	if f.Provider != "glm-member-a" || f.Value != `"true"` {
+		t.Fatalf("thinking_only row = %+v, want provider glm-member-a", f)
+	}
+	_ = st.Close()
+
+	st2, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st2.Close() })
+	_, p2 := capRig(t, st2, models)
+	k := capKey{target: up.URL, model: "accounts/fireworks/models/glm-5p3"}
+	var routes []string
+	for _, c := range p2.capClient(k).ProviderCapabilities() {
+		if len(c.Facts) > 0 {
+			routes = append(routes, c.Provider)
+		}
+	}
+	if !reflect.DeepEqual(routes, []string{"glm-member-a"}) {
+		t.Errorf("seeded routes = %q, want [glm-member-a] (not merged into \"\")", routes)
+	}
+	if merged, ok := p2.capRecord(k); !ok || merged.Facts[llm.CapReasoningThinkingOnly].Value != "true" {
+		t.Errorf("merged record = %+v, %v; want the route's refusal", merged, ok)
+	}
+}
+
 // Owner rule: limits only narrow downstream. clamp's cap is the ceiling; a
 // smaller record limit lowers it further, and both changes are noted on the
 // activity row.

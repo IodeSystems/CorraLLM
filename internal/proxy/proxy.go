@@ -1784,7 +1784,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// The capability record learns from the backend's own answer (raw
 		// tap). Never a resend: the caller already has it.
 		if proxyErr == nil {
-			c.learn()
+			c.learn(upHeaders)
 		}
 		status := sc.code
 		errReason := ""

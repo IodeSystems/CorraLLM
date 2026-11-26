@@ -19,6 +19,11 @@ import (
 // Capability records (P73): agentkit keeps what one remote (endpoint, model)
 // is known to do; corrallm keeps one record-only llm.Client per remote, stores
 // what it learns in the capability table, and passes it back at startup.
+// Since agentkit v0.43 a client holds one record per provider (the route that
+// answered: an upstream corrallm's X-Corrallm-Served, OpenRouter's provider;
+// "" for a direct endpoint and endpoint-wide facts). Each is stored and seeded
+// back on its own; a request is translated by all of them merged, narrowest
+// wins.
 //
 // The align body stage translates a chat body by the record (TranslateBody),
 // and the deferred finish learns from the backend's answer (LearnResponse)
@@ -74,7 +79,7 @@ func (p *Proxy) capClient(k capKey) *llm.Client {
 	if p.caps.clients == nil {
 		p.caps.clients = map[capID]*llm.Client{}
 	}
-	cl.OnLearn = func(l llm.Learned) { p.storeFact(id, l.Key, l.Fact) }
+	cl.OnLearn = func(l llm.Learned) { p.storeFact(id, l.Provider, l.Key, l.Fact) }
 	p.caps.clients[id] = cl
 	return cl
 }
@@ -93,20 +98,21 @@ func (p *Proxy) capRecord(k capKey) (llm.Capabilities, bool) {
 	return c, len(c.Facts) > 0
 }
 
-func (p *Proxy) storeFact(id capID, key string, f llm.Fact) {
+func (p *Proxy) storeFact(id capID, provider, key string, f llm.Fact) {
 	if p.store == nil {
 		return
 	}
 	v, _ := json.Marshal(f.Value)
-	if err := p.store.PutCapability(store.CapabilityFact{Endpoint: id.endpoint, Model: id.model, Key: key,
+	if err := p.store.PutCapability(store.CapabilityFact{Endpoint: id.endpoint, Model: id.model, Provider: provider, Key: key,
 		Value: string(v), Source: string(f.Source), AtMS: f.At.UnixMilli(), Evidence: f.Evidence}); err != nil {
-		slog.Warn("could not store a capability fact", "endpoint", id.endpoint, "model", id.model, "key", key, "err", err)
+		slog.Warn("could not store a capability fact", "endpoint", id.endpoint, "model", id.model, "provider", provider, "key", key, "err", err)
 	}
 }
 
 // loadCapabilities seeds a client per stored (endpoint, model) with its
-// facts. The stored endpoint is already normalized, so it maps to the same
-// registry key as a request's raw target URL.
+// facts, one SetCapabilities per stored provider. The stored endpoint is
+// already normalized, so it maps to the same registry key as a request's raw
+// target URL.
 func (p *Proxy) loadCapabilities() {
 	if p.store == nil {
 		return
@@ -116,9 +122,13 @@ func (p *Proxy) loadCapabilities() {
 		slog.Warn("could not load capability records", "err", err)
 		return
 	}
-	recs := map[capKey]map[string]llm.Fact{}
+	type recKey struct {
+		k        capKey
+		provider string
+	}
+	recs := map[recKey]map[string]llm.Fact{}
 	for _, r := range rows {
-		k := capKey{target: r.Endpoint, model: r.Model}
+		k := recKey{capKey{target: r.Endpoint, model: r.Model}, r.Provider}
 		if recs[k] == nil {
 			recs[k] = map[string]llm.Fact{}
 		}
@@ -129,7 +139,7 @@ func (p *Proxy) loadCapabilities() {
 		recs[k][r.Key] = llm.Fact{Value: v, Source: llm.Source(r.Source), Evidence: r.Evidence, At: time.UnixMilli(r.AtMS)}
 	}
 	for k, facts := range recs {
-		p.capClient(k).SetCapabilities(llm.Capabilities{Facts: facts})
+		p.capClient(k.k).SetCapabilities(llm.Capabilities{Provider: k.provider, Facts: facts})
 	}
 }
 
@@ -370,10 +380,14 @@ func (t *rawTap) Flush() {
 }
 
 // learn tells the record what the backend answered to the body align sent.
-// Never a resend: the caller already has the answer.
-func (c *chainCtx) learn() {
+// Never a resend: the caller already has the answer. upHeaders are the
+// backend's own response headers, before corrallm sets its own
+// X-Corrallm-Served: agentkit reads that header as the route, and the route
+// is the upstream corrallm's lane member, not this corrallm's backend name
+// (which the capability key already is). nil when no response came.
+func (c *chainCtx) learn(upHeaders http.Header) {
 	if c.capc == nil || c.tap == nil || c.rewrote {
 		return
 	}
-	c.capc.LearnResponse(c.sent, c.tap.code, c.tap.body)
+	c.capc.LearnResponseFrom(c.sent, c.tap.code, upHeaders, c.tap.body)
 }
