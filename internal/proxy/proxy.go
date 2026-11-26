@@ -1303,6 +1303,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 	// kvRetried: this request was re-queued once after the backend's KV-full
 	// failure (kvpool.go); a second one goes to the caller.
 	kvRetried := false
+	var kvHeld time.Duration // the KV pool's hold, summed over the attempts
 	for wi := 0; wi < len(walk); wi++ {
 		idx := walk[wi]
 		cand := cands[idx]
@@ -1322,6 +1323,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		kvAsk := p.kvAsk(r, backend, body)
 		release, reqCtx, err := p.admit(sched.WithKVAsk(sched.WithSlotHint(p.admitCtx(ctx, r, key), slotHint), kvAsk), name, backend, groupName, weight, group.Interruptible || retryable, stage)
 		queuedMS += time.Since(admitStart).Milliseconds() // ~0 unless this stage queued
+		kvHeld += kvAsk.HeldFor()
 		if errors.Is(err, sched.ErrDraining) {
 			if p.handOver(w, r, arrivedCT, arrivedBody, time.Since(start)) {
 				return // queued here when this process handed over
@@ -2021,7 +2023,19 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		if status >= 200 && status < 300 {
 			p.clearRefusal(name)
 		}
+		// KV-pool accounting (P89). The refusal text is parsed from the raw
+		// reply: errReason may be the ZDR placeholder, and the sizes are numbers.
+		var kvErrText string
+		kvFullSeen := bytes.Contains(sc.buf, []byte(kvFullText)) || bytes.Contains(sc.tail, []byte(kvFullText))
+		if kvAsk != nil && status == http.StatusBadRequest {
+			kvErrText = upstreamErrorText(sc.buf)
+		}
+		kv := kvRow(kvAsk, u, kvHeld, kvRetried, kvFullSeen, status, kvErrText)
+		if kv != nil {
+			metrics.KV(name, kv.Overshoot, kv.Measured, kvHeld, kv.KVFull, kv.CapReq > 0)
+		}
 		act := store.Activity{
+			KV:     kv,
 			Served: name, Requested: served, Placement: placement, Key: key, Path: r.URL.Path, Status: status,
 			DwellMS: time.Since(start).Milliseconds(), PromptTokens: u.PromptTokens,
 			CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens,
@@ -3801,7 +3815,7 @@ func (p *Proxy) log(a store.Activity) int64 {
 		slog.Warn("activity log", "err", err)
 	}
 	ev := a
-	ev.ReqBody, ev.RespBody, ev.Cache = "", "", nil
+	ev.ReqBody, ev.RespBody, ev.Cache, ev.KV = "", "", nil, nil
 	p.publish(events.Event{Type: "activity", Data: ev})
 	return id
 }

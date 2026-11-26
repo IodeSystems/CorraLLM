@@ -6,11 +6,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/iodesystems/corrallm/internal/config"
 	"github.com/iodesystems/corrallm/internal/sched"
+	"github.com/iodesystems/corrallm/internal/store"
 )
 
 // KV-POOL ADMISSION, proxy side (sched/kvpool.go has the rule).
@@ -30,21 +33,80 @@ func (p *Proxy) kvAsk(r *http.Request, backend config.Model, body []byte) *sched
 	if k == nil {
 		return nil
 	}
-	prompt := len(body) / bytesPerTokenEstimate
+	est := len(body) / bytesPerTokenEstimate
+	prompt, prevCtx := est, 0
 	if c, ok := r.Context().Value(conversationCtxKey{}).(conversation); ok {
-		if prev := p.cacheTracker.LastContext(c.id, time.Now().UnixMilli()); prev > prompt {
-			prompt = prev
+		prevCtx = p.cacheTracker.LastContext(c.id, time.Now().UnixMilli())
+		if prevCtx > prompt {
+			prompt = prevCtx
 		}
 	}
 	reserve := k.Reserve()
-	if mt := requestMaxTokens(body); mt > 0 && mt < reserve {
+	mt := requestMaxTokens(body)
+	if mt > 0 && mt < reserve {
 		reserve = mt
 	}
 	need := prompt + reserve
+	capped := false
 	if backend.ContextPerRequest > 0 && need > backend.ContextPerRequest {
-		need = backend.ContextPerRequest
+		need, capped = backend.ContextPerRequest, true
 	}
-	return &sched.KVAsk{Tokens: need, Pool: k.Tokens, Bypass: k.Bypass()}
+	return &sched.KVAsk{Tokens: need, Pool: k.Tokens, Bypass: k.Bypass(), Account: sched.KVAccount{
+		BodyBytes: len(body), BodyEst: est, PrevCtx: prevCtx, UsedPrev: prevCtx > est, Prompt: prompt,
+		Reserve: reserve, MaxTokens: mt, Uncapped: prompt + reserve, Capped: capped}}
+}
+
+// kvRow is the activity_kv row of a request charged by a, from what the reply
+// reported. nil without an ask. heldFor sums the pool's hold over every
+// attempt (a KV-full retry asks again); status and errText are the reply's, for
+// the context-window refusal; kvFullSeen is that the reply carried llama-server's
+// KV-full text.
+func kvRow(a *sched.KVAsk, u usage, heldFor time.Duration, retried, kvFullSeen bool, status int, errText string) *store.KVRow {
+	if a == nil {
+		return nil
+	}
+	c := a.Account
+	k := &store.KVRow{Charged: a.Tokens, PromptEst: c.Prompt, BodyEst: c.BodyEst, PrevCtx: c.PrevCtx, UsedPrev: c.UsedPrev,
+		Reserve: c.Reserve, MaxTokens: c.MaxTokens, Uncapped: c.Uncapped, Capped: c.Capped, BodyBytes: c.BodyBytes,
+		HoldMS: heldFor.Milliseconds(), KVFull: kvFullOutcome(retried, kvFullSeen)}
+	k.SetUsage(u.PromptTokens, u.CompletionTokens)
+	if status == http.StatusBadRequest {
+		k.CapReq, k.CapLimit = parseContextRefusal(errText)
+	}
+	return k
+}
+
+// kvFullOutcome classifies a request's brush with the backend's KV-full
+// failure: retried is that it was re-queued once; seen that the final reply
+// carried the failure. A first failure before any byte is always retried, so
+// an unretried one reached the caller mid-stream.
+func kvFullOutcome(retried, seen bool) string {
+	switch {
+	case retried && seen:
+		return store.KVFullRetriedFailed
+	case retried:
+		return store.KVFullRetriedOK
+	case seen:
+		return store.KVFullMidStream
+	}
+	return store.KVFullNone
+}
+
+// contextRefusal matches llama-server's refusal of a request larger than the
+// window of its slot: "request (89653 tokens) exceeds the available context
+// size (86016 tokens)".
+var contextRefusal = regexp.MustCompile(`request \((\d+) tokens?\) exceeds the available context size \((\d+) tokens?\)`)
+
+// parseContextRefusal is the requested size and the window in a context-size
+// refusal's text; 0, 0 when text is not one.
+func parseContextRefusal(text string) (requested, limit int) {
+	m := contextRefusal.FindStringSubmatch(text)
+	if m == nil {
+		return 0, 0
+	}
+	requested, _ = strconv.Atoi(m[1])
+	limit, _ = strconv.Atoi(m[2])
+	return requested, limit
 }
 
 // requestMaxTokens is the body's max_tokens, else max_completion_tokens; 0

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/corrallm/internal/config"
+	"github.com/iodesystems/corrallm/internal/sched"
 	"github.com/iodesystems/corrallm/internal/store"
 )
 
@@ -162,5 +163,101 @@ func TestKVAskEstimate(t *testing.T) {
 	m.ContextPerRequest = 500
 	if a := p.kvAsk(r, m, body); a.Tokens != 500 {
 		t.Errorf("contextPerRequest 500: %d, want the cap", a.Tokens)
+	}
+}
+
+func TestKVAskAccount(t *testing.T) {
+	p := &Proxy{}
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	body := []byte(`{"max_tokens":100,"messages":[{"role":"user","content":"` + strings.Repeat("x", 4000) + `"}]}`)
+	m := config.Model{KVPool: &config.KVPool{Tokens: 188416}, ContextPerRequest: 500}
+	c := p.kvAsk(r, m, body).Account
+	est := len(body) / bytesPerTokenEstimate
+	if c.BodyBytes != len(body) || c.BodyEst != est || c.Prompt != est || c.UsedPrev || c.Reserve != 100 ||
+		c.MaxTokens != 100 || c.Uncapped != est+100 || !c.Capped {
+		t.Errorf("account %+v, want body %d est %d reserve 100 max_tokens 100 uncapped %d capped", c, len(body), est, est+100)
+	}
+}
+
+func TestKVRowOutcomesAndRefusal(t *testing.T) {
+	a := &sched.KVAsk{Tokens: 1000, Account: sched.KVAccount{Prompt: 800, Reserve: 200}}
+	cases := []struct {
+		retried, seen bool
+		want          string
+	}{
+		{false, false, store.KVFullNone}, {true, false, store.KVFullRetriedOK},
+		{true, true, store.KVFullRetriedFailed}, {false, true, store.KVFullMidStream},
+	}
+	for _, c := range cases {
+		if got := kvRow(a, usage{}, 0, c.retried, c.seen, 200, "").KVFull; got != c.want {
+			t.Errorf("retried %v seen %v: %q, want %q", c.retried, c.seen, got, c.want)
+		}
+	}
+	k := kvRow(a, usage{PromptTokens: 700, CompletionTokens: 600}, 2*time.Second, false, false, 200, "")
+	if !k.Measured || k.Overshoot != 300 || k.HoldMS != 2000 {
+		t.Errorf("row %+v, want overshoot +300, hold 2000", k)
+	}
+	k = kvRow(a, usage{PromptTokens: 100, CompletionTokens: 50}, 0, false, false, 200, "")
+	if k.Overshoot != -850 {
+		t.Errorf("overshoot %d, want -850 (over-charged)", k.Overshoot)
+	}
+	k = kvRow(a, usage{}, 0, false, false, 400, "request (89653 tokens) exceeds the available context size (86016 tokens)")
+	if k.Measured || k.CapReq != 89653 || k.CapLimit != 86016 {
+		t.Errorf("refusal row %+v, want unmeasured, cap 89653 / 86016", k)
+	}
+	if k := kvRow(a, usage{}, 0, false, false, 200, "request (1 tokens) exceeds the available context size (2 tokens)"); k.CapReq != 0 {
+		t.Errorf("a 200 is not a refusal: %+v", k)
+	}
+	if kvRow(nil, usage{}, 0, false, false, 200, "") != nil {
+		t.Error("no ask: want nil row")
+	}
+}
+
+// End to end: the row of a KV-full retry carries the outcome, the charge and
+// the reply's usage; ZDR keeps the numbers.
+func TestKVRowPersistedOnRetry(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(kvFullBody))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(chatReply))
+	}))
+	t.Cleanup(up.Close)
+	m := modelTo(t, up.URL, "chat")
+	m.KVPool = &config.KVPool{Tokens: 100000, ReserveTokens: 50}
+	h, st := refusalRig(t, map[string]config.Model{"swift": m}, nil)
+	if rec := post(h, "swift"); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	rows, err := st.KVRows("swift", 0, time.Now().Add(time.Hour).UnixMilli())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("kv rows %+v err %v, want 1", rows, err)
+	}
+	k := rows[0]
+	if k.KVFull != store.KVFullRetriedOK || k.Reserve != 50 || k.Charged != k.PromptEst+50 || k.BodyBytes == 0 ||
+		!k.Measured || k.PromptTokens != 1 || k.CompletionTokens != 1 || k.Overshoot != 2-k.Charged {
+		t.Errorf("kv row %+v", k)
+	}
+}
+
+func TestKVRowContextRefusal(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":400,"message":"request (89653 tokens) exceeds the available context size (86016 tokens)","type":"exceed_context_size_error"}}`))
+	}))
+	t.Cleanup(up.Close)
+	m := modelTo(t, up.URL, "chat")
+	m.KVPool = &config.KVPool{Tokens: 100000}
+	h, st := refusalRig(t, map[string]config.Model{"swift": m}, nil)
+	if rec := post(h, "swift"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", rec.Code)
+	}
+	rows, _ := st.KVRows("swift", 0, time.Now().Add(time.Hour).UnixMilli())
+	if len(rows) != 1 || rows[0].CapReq != 89653 || rows[0].CapLimit != 86016 || rows[0].Measured {
+		t.Fatalf("kv rows %+v, want one refusal 89653 / 86016", rows)
 	}
 }
