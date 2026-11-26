@@ -24,7 +24,7 @@ const kvSchema = `CREATE TABLE IF NOT EXISTS activity_kv (
   prompt_tokens   INTEGER NOT NULL DEFAULT 0, -- backend-reported
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   overshoot       INTEGER,             -- prompt + completion - charged; NULL: no usage reported
-  hold_ms         INTEGER NOT NULL DEFAULT 0, -- time the KV pool held it (all attempts)
+  hold_ms         INTEGER NOT NULL DEFAULT 0, -- time the KV pool held it (attempts on the logged backend)
   kv_full         TEXT    NOT NULL DEFAULT 'none', -- none | retried-ok | retried-failed | mid-stream
   cap_requested   INTEGER NOT NULL DEFAULT 0, -- backend refused: the request's size; 0 = not refused
   cap_limit       INTEGER NOT NULL DEFAULT 0  -- ... and the window it was refused against

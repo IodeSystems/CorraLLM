@@ -56,9 +56,25 @@ func (p *Proxy) kvAsk(r *http.Request, backend config.Model, body []byte) *sched
 		Reserve: reserve, MaxTokens: mt, Uncapped: prompt + reserve, Capped: capped}}
 }
 
+// kvHold is the KV pool's hold of a request on one backend: the sum over the
+// attempts on it (a KV-full retry asks again on the same backend). The walk
+// moving to another backend starts it over, so the figure belongs to the
+// backend that is logged, as the charge does.
+type kvHold struct {
+	by string // the backend of the last attempt
+	d  time.Duration
+}
+
+func (h *kvHold) add(backend string, d time.Duration) {
+	if backend != h.by {
+		h.by, h.d = backend, 0
+	}
+	h.d += d
+}
+
 // kvRow is the activity_kv row of a request charged by a, from what the reply
-// reported. nil without an ask. heldFor sums the pool's hold over every
-// attempt (a KV-full retry asks again); status and errText are the reply's, for
+// reported. nil without an ask. heldFor is the pool's hold on the logged
+// backend, summed over its attempts (a KV-full retry asks again); status and errText are the reply's, for
 // the context-window refusal; kvFullSeen is that the reply carried llama-server's
 // KV-full text.
 func kvRow(a *sched.KVAsk, u usage, heldFor time.Duration, retried, kvFullSeen bool, status int, errText string) *store.KVRow {

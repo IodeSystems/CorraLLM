@@ -1303,7 +1303,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 	// kvRetried: this request was re-queued once after the backend's KV-full
 	// failure (kvpool.go); a second one goes to the caller.
 	kvRetried := false
-	var kvHeld time.Duration // the KV pool's hold, summed over the attempts
+	var kvHeld kvHold // the KV pool's hold on the backend of the last attempt
 	for wi := 0; wi < len(walk); wi++ {
 		idx := walk[wi]
 		cand := cands[idx]
@@ -1323,7 +1323,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		kvAsk := p.kvAsk(r, backend, body)
 		release, reqCtx, err := p.admit(sched.WithKVAsk(sched.WithSlotHint(p.admitCtx(ctx, r, key), slotHint), kvAsk), name, backend, groupName, weight, group.Interruptible || retryable, stage)
 		queuedMS += time.Since(admitStart).Milliseconds() // ~0 unless this stage queued
-		kvHeld += kvAsk.HeldFor()
+		kvHeld.add(name, kvAsk.HeldFor())
 		if errors.Is(err, sched.ErrDraining) {
 			if p.handOver(w, r, arrivedCT, arrivedBody, time.Since(start)) {
 				return // queued here when this process handed over
@@ -2030,9 +2030,9 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		if kvAsk != nil && status == http.StatusBadRequest {
 			kvErrText = upstreamErrorText(sc.buf)
 		}
-		kv := kvRow(kvAsk, u, kvHeld, kvRetried, kvFullSeen, status, kvErrText)
+		kv := kvRow(kvAsk, u, kvHeld.d, kvRetried, kvFullSeen, status, kvErrText)
 		if kv != nil {
-			metrics.KV(name, kv.Overshoot, kv.Measured, kvHeld, kv.KVFull, kv.CapReq > 0)
+			metrics.KV(name, kv.Overshoot, kv.Measured, kvHeld.d, kv.KVFull, kv.CapReq > 0)
 		}
 		act := store.Activity{
 			KV:     kv,

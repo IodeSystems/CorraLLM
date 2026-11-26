@@ -286,3 +286,17 @@ func TestKVFullReply(t *testing.T) {
 		}
 	}
 }
+
+func TestKVHoldPerBackend(t *testing.T) {
+	var h kvHold
+	h.add("a", 2*time.Second) // a fallback walk: a held it, then spilled
+	h.add("b", time.Second)   // b's first attempt
+	h.add("b", 3*time.Second) // b's KV-full retry, same backend
+	if h.by != "b" || h.d != 4*time.Second {
+		t.Errorf("hold %+v, want b's 4s only", h)
+	}
+	h.add("c", 0)
+	if h.d != 0 {
+		t.Errorf("hold %v after moving to c, want 0", h.d)
+	}
+}
