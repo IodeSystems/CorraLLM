@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/corrallm/internal/cacheattr"
 	"github.com/iodesystems/corrallm/internal/config"
 	"github.com/iodesystems/corrallm/internal/sched"
+	"github.com/iodesystems/corrallm/internal/slotcache"
 	"github.com/iodesystems/corrallm/internal/store"
 )
 
@@ -152,12 +155,12 @@ func TestKVAskEstimate(t *testing.T) {
 		t.Fatalf("no kvPool: ask %+v, want nil", a)
 	}
 	a := p.kvAsk(r, m, body)
-	prompt := len(body) / bytesPerTokenEstimate
+	prompt := kvTokens(len(body))
 	if a.Tokens != prompt+config.DefaultKVReserveTokens || a.Pool != 188416 || a.Bypass != config.DefaultKVBypassFor {
 		t.Errorf("ask %+v, want %d + default reserve, pool 188416, default bypass", a, prompt)
 	}
 	small := []byte(`{"max_tokens":100,"messages":[]}`)
-	if a := p.kvAsk(r, m, small); a.Tokens != len(small)/bytesPerTokenEstimate+100 {
+	if a := p.kvAsk(r, m, small); a.Tokens != kvTokens(len(small))+100 {
 		t.Errorf("max_tokens 100: %d, want prompt + 100", a.Tokens)
 	}
 	m.ContextPerRequest = 500
@@ -172,7 +175,7 @@ func TestKVAskAccount(t *testing.T) {
 	body := []byte(`{"max_tokens":100,"messages":[{"role":"user","content":"` + strings.Repeat("x", 4000) + `"}]}`)
 	m := config.Model{KVPool: &config.KVPool{Tokens: 188416}, ContextPerRequest: 500}
 	c := p.kvAsk(r, m, body).Account
-	est := len(body) / bytesPerTokenEstimate
+	est := kvTokens(len(body))
 	if c.BodyBytes != len(body) || c.BodyEst != est || c.Prompt != est || c.UsedPrev || c.Reserve != 100 ||
 		c.MaxTokens != 100 || c.Uncapped != est+100 || !c.Capped {
 		t.Errorf("account %+v, want body %d est %d reserve 100 max_tokens 100 uncapped %d capped", c, len(body), est, est+100)
@@ -298,5 +301,53 @@ func TestKVHoldPerBackend(t *testing.T) {
 	h.add("c", 0)
 	if h.d != 0 {
 		t.Errorf("hold %v after moving to c, want 0", h.d)
+	}
+}
+
+// kvAskAfter is the ask for body on a conversation whose previous turn
+// (body prevBody bytes, ctx tokens) the tracker holds; prevBody 0 = the turn is
+// unknown to it.
+func kvAskAfter(t *testing.T, conv string, prevBody, ctx int, body []byte) *sched.KVAsk {
+	t.Helper()
+	p := &Proxy{cacheTracker: cacheattr.NewTracker(0, nil)}
+	turn, ok := slotcache.Inspect("k", conv, []byte(`{"messages":[{"role":"user","content":"hi"}]}`))
+	if !ok {
+		t.Fatal("no turn")
+	}
+	if ctx > 0 {
+		p.cacheTracker.Observe(cacheattr.Obs{Served: "swift", Instance: "i", Slot: -1, TS: time.Now().UnixMilli(),
+			PromptTokens: ctx - 100, CompletionTokens: 100, BodyBytes: prevBody, Turn: &turn})
+	}
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	r = r.WithContext(context.WithValue(r.Context(), conversationCtxKey{}, conversation{id: turn.Key, turn: &turn, bodyBytes: len(body)}))
+	return p.kvAsk(r, config.Model{KVPool: &config.KVPool{Tokens: 188416}}, body)
+}
+
+func TestKVAskMultiTurn(t *testing.T) {
+	body := []byte(`{"max_tokens":100,"messages":[{"role":"user","content":"` + strings.Repeat("x", 6000) + `"}]}`)
+	n := len(body)
+	// Known previous body, smaller: previous context + the growth in tokens.
+	a := kvAskAfter(t, "c1", n-3300, 50000, body)
+	if want := 50000 + kvTokens(3300); a.Account.Prompt != want || !a.Account.UsedPrev || a.Account.PrevBodyBytes != n-3300 || a.Tokens != want+100 {
+		t.Errorf("delta: %+v tokens %d, want prompt %d from prev + growth", a.Account, a.Tokens, want)
+	}
+	// Previous body unknown (seeded): the larger of body estimate and previous context.
+	a = kvAskAfter(t, "c2", 0, 50000, body)
+	if a.Account.Prompt != 50000 || !a.Account.UsedPrev || a.Account.PrevBodyBytes != 0 {
+		t.Errorf("no prev body, big ctx: %+v, want prompt 50000 (max)", a.Account)
+	}
+	a = kvAskAfter(t, "c3", 0, 500, body)
+	if est := kvTokens(n); a.Account.Prompt != est || a.Account.UsedPrev {
+		t.Errorf("no prev body, small ctx: %+v, want body estimate %d", a.Account, est)
+	}
+	// Previous body larger than this one (a compacted conversation): the max rule.
+	a = kvAskAfter(t, "c4", n+5000, 50000, body)
+	if a.Account.Prompt != 50000 || !a.Account.UsedPrev {
+		t.Errorf("shrunk body: %+v, want prompt 50000 (max)", a.Account)
+	}
+	// No previous turn at all.
+	a = kvAskAfter(t, "c5", 0, 0, body)
+	if a.Account.Prompt != kvTokens(n) || a.Account.UsedPrev || a.Account.PrevCtx != 0 {
+		t.Errorf("first turn: %+v, want body estimate", a.Account)
 	}
 }

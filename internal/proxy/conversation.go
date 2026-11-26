@@ -20,6 +20,9 @@ type conversation struct {
 	id       string
 	messages int
 	turn     *slotcache.Turn
+	// bodyBytes is the request body's size, kept by the tracker for the next
+	// turn's KV estimate.
+	bodyBytes int
 }
 
 type conversationCtxKey struct{}
@@ -65,7 +68,7 @@ func (p *Proxy) attributeCache(r *http.Request, pr *proc.Process, served string,
 	}
 	got, ok := p.cacheTracker.Observe(cacheattr.Obs{
 		Served: served, Instance: inst, Slot: slot, TS: time.Now().UnixMilli(),
-		PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens,
+		PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens, BodyBytes: c.bodyBytes,
 		PromptPerSec: u.PromptPerSec, CtxCheckpoints: strings.Contains(backend.Cmd, "--ctx-checkpoints"),
 		Turn: c.turn,
 	})

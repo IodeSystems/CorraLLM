@@ -20,6 +20,7 @@ type Obs struct {
 	PromptTokens     int
 	CompletionTokens int
 	CachedTokens     int
+	BodyBytes        int // the request body's size, for KV-pool admission's next-turn estimate
 	PromptPerSec     float64
 	CtxCheckpoints   bool
 	Turn             *slotcache.Turn
@@ -51,6 +52,7 @@ type stub struct {
 	hashes     bool
 	promptTok  int
 	ctxTok     int
+	bodyBytes  int // the request body's size; 0 = unknown (seeded)
 	boundaries []int
 	instance   string
 	slot       int
@@ -205,6 +207,7 @@ func (t *Tracker) Observe(o Obs) (store.CacheRow, bool) {
 	}
 	s.served, s.blocks, s.chars, s.hashes = o.Served, blocks, turn.Chars, len(blocks) > 0
 	s.promptTok, s.ctxTok, s.boundaries = o.PromptTokens, o.PromptTokens+o.CompletionTokens, bounds
+	s.bodyBytes = o.BodyBytes
 	s.instance, s.slot, s.ts, s.instTok, s.activityID = o.Instance, o.Slot, o.TS, instAfter, 0
 	sh.bytes += s.size()
 	for sh.bytes > t.capShard && sh.lru.Len() > 1 {
@@ -312,7 +315,7 @@ func (t *Tracker) Seed(turns []store.LastTurn, events []store.BackendEvent) {
 			sh.bytes -= s.size()
 		}
 		s.served, s.ts, s.activityID, s.slot = lt.Served, lt.TS, lt.ActivityID, -1
-		s.promptTok, s.ctxTok = lt.PromptTokens, lt.PromptTokens+lt.CompletionTokens
+		s.promptTok, s.ctxTok, s.bodyBytes = lt.PromptTokens, lt.PromptTokens+lt.CompletionTokens, 0
 		s.boundaries = []int{lt.PromptTokens}
 		sh.bytes += s.size()
 		for sh.bytes > t.capShard && sh.lru.Len() > 1 {
@@ -358,20 +361,21 @@ func (t *Tracker) Last(conv string, nowMS int64) (slot int, instance string) {
 }
 
 // LastContext is the context of conversation conv's previous turn (prompt +
-// completion tokens), for KV-pool admission: a next turn's prompt is at
-// least about that long. 0 when unknown.
-func (t *Tracker) LastContext(conv string, nowMS int64) int {
+// completion tokens) and the size of its request body, for KV-pool admission:
+// a next turn's prompt is at least about that long, and grows by what its body
+// grew. 0 when unknown (bodyBytes is 0 for a turn seeded after a restart).
+func (t *Tracker) LastContext(conv string, nowMS int64) (ctxTokens, bodyBytes int) {
 	if t == nil || conv == "" {
-		return 0
+		return 0, 0
 	}
 	sh := t.shardOf(conv)
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	s := sh.m[conv]
 	if s == nil || nowMS-s.ts > stubTTL.Milliseconds() {
-		return 0
+		return 0, 0
 	}
-	return s.ctxTok
+	return s.ctxTok, s.bodyBytes
 }
 
 // Len is the number of conversations held, for tests and the report.

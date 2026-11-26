@@ -12,7 +12,7 @@ const kvSchema = `CREATE TABLE IF NOT EXISTS activity_kv (
   ts              INTEGER NOT NULL,
   served          TEXT    NOT NULL,
   charged         INTEGER NOT NULL,    -- tokens charged at admission (the last attempt's)
-  prompt_est      INTEGER NOT NULL,    -- prompt part: max(body_est, prev_ctx)
+  prompt_est      INTEGER NOT NULL,    -- prompt part: prev_ctx + body growth when prev_body_bytes > 0 and used_prev, else max(body_est, prev_ctx)
   body_est        INTEGER NOT NULL,    -- body bytes / bytes-per-token estimate
   prev_ctx        INTEGER NOT NULL DEFAULT 0, -- previous turn's prompt + completion; 0 = none
   used_prev       INTEGER NOT NULL DEFAULT 0, -- 1: prev_ctx set the prompt figure
@@ -48,6 +48,7 @@ type KVRow struct {
 	BodyEst          int    `json:"bodyEst"`
 	PrevCtx          int    `json:"prevCtx"`
 	UsedPrev         bool   `json:"usedPrev"`
+	PrevBodyBytes    int    `json:"prevBodyBytes"` // previous turn's body size; 0 = unknown
 	Reserve          int    `json:"reserve"`
 	MaxTokens        int    `json:"maxTokens"`
 	Uncapped         int    `json:"uncapped"`
@@ -85,18 +86,18 @@ func (s *Store) insertKV(id, ts int64, served string, k *KVRow) error {
 	if kvFull == "" {
 		kvFull = KVFullNone
 	}
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO activity_kv (activity_id, ts, served, charged, prompt_est, body_est, prev_ctx, used_prev, reserve, max_tokens, uncapped, capped, body_bytes, prompt_tokens, completion_tokens, overshoot, hold_ms, kv_full, cap_requested, cap_limit)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO activity_kv (activity_id, ts, served, charged, prompt_est, body_est, prev_ctx, used_prev, reserve, max_tokens, uncapped, capped, body_bytes, prompt_tokens, completion_tokens, overshoot, hold_ms, kv_full, cap_requested, cap_limit, prev_body_bytes)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, ts, served, k.Charged, k.PromptEst, k.BodyEst, k.PrevCtx, boolInt(k.UsedPrev), k.Reserve, k.MaxTokens,
 		k.Uncapped, boolInt(k.Capped), k.BodyBytes, k.PromptTokens, k.CompletionTokens, over, k.HoldMS, kvFull,
-		k.CapReq, k.CapLimit)
+		k.CapReq, k.CapLimit, k.PrevBodyBytes)
 	return err
 }
 
 // KVRows returns the KV rows in [fromMS, toMS) for one model ("" = all),
 // oldest first.
 func (s *Store) KVRows(model string, fromMS, toMS int64) ([]KVRow, error) {
-	q := `SELECT activity_id, ts, served, charged, prompt_est, body_est, prev_ctx, used_prev, reserve, max_tokens, uncapped, capped, body_bytes, prompt_tokens, completion_tokens, overshoot, hold_ms, kv_full, cap_requested, cap_limit
+	q := `SELECT activity_id, ts, served, charged, prompt_est, body_est, prev_ctx, used_prev, reserve, max_tokens, uncapped, capped, body_bytes, prompt_tokens, completion_tokens, overshoot, hold_ms, kv_full, cap_requested, cap_limit, prev_body_bytes
 	      FROM activity_kv WHERE ts >= ? AND ts < ?`
 	args := []any{fromMS, toMS}
 	if model != "" {
@@ -115,7 +116,7 @@ func (s *Store) KVRows(model string, fromMS, toMS int64) ([]KVRow, error) {
 		var over *int
 		if err := rows.Scan(&k.ActivityID, &k.TS, &k.Served, &k.Charged, &k.PromptEst, &k.BodyEst, &k.PrevCtx, &usedPrev,
 			&k.Reserve, &k.MaxTokens, &k.Uncapped, &capped, &k.BodyBytes, &k.PromptTokens, &k.CompletionTokens, &over,
-			&k.HoldMS, &k.KVFull, &k.CapReq, &k.CapLimit); err != nil {
+			&k.HoldMS, &k.KVFull, &k.CapReq, &k.CapLimit, &k.PrevBodyBytes); err != nil {
 			return nil, err
 		}
 		k.UsedPrev, k.Capped = usedPrev != 0, capped != 0

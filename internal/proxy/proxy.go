@@ -1036,7 +1036,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		if turn, ok := slotcache.Inspect(caller.Key, r.Header.Get(slotcache.ConversationHeader), body); ok {
 			ctx := context.WithValue(r.Context(), affinityCtxKey{}, sessionAffinityValue(turn.Key))
 			if r.URL.Path == "/v1/chat/completions" {
-				ctx = context.WithValue(ctx, conversationCtxKey{}, conversation{turn.Key, turn.Messages, &turn})
+				ctx = context.WithValue(ctx, conversationCtxKey{}, conversation{turn.Key, turn.Messages, &turn, len(body)})
 			}
 			r = r.WithContext(ctx)
 		}

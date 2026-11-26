@@ -21,24 +21,38 @@ import (
 // kvAsk sizes a request's KV need before admission; the reply's KV-full
 // failure is re-queued once (kvFull).
 
+// kvBytesPerToken sizes a body in tokens for KV admission. Measured over 14
+// days of Swift traffic: actual bytes/token p5 3.10, p50 3.66, p95 3.93, so
+// bytesPerTokenEstimate (4) under-counted the prompt 95 % of the time, the p95
+// by 9.1k tokens. 3.3 sits between p5 and p50. KV only: bytesPerTokenEstimate
+// feeds other features (the reasoning budget) and stays as it is.
+const kvBytesPerToken = 3.3
+
+// kvTokens is n body bytes in tokens at kvBytesPerToken.
+func kvTokens(n int) int { return int(float64(n) / kvBytesPerToken) }
+
 // kvAsk is the request's expected KV need on a model with kvPool, nil
-// without one. Prompt: the larger of the body at bytesPerTokenEstimate and
-// the conversation's previous turn (prompt + completion: a next turn starts
-// at least about there). Output reserve: min(max_tokens or
-// max_completion_tokens when sent, kvPool.reserveTokens). The sum is capped
-// at contextPerRequest, which llama-server enforces per slot
-// (--kv-unified-per-slot), so no request needs more.
+// without one. Prompt: when the conversation's previous turn (prompt +
+// completion) and its body size are known and the body grew, the previous
+// context plus the growth in tokens; else the larger of the body in tokens and
+// the previous context. Output reserve: min(max_tokens or max_completion_tokens
+// when sent, kvPool.reserveTokens). The sum is capped at contextPerRequest,
+// which llama-server enforces per slot (--kv-unified-per-slot), so no request
+// needs more.
 func (p *Proxy) kvAsk(r *http.Request, backend config.Model, body []byte) *sched.KVAsk {
 	k := backend.KVPool
 	if k == nil {
 		return nil
 	}
-	est := len(body) / bytesPerTokenEstimate
-	prompt, prevCtx := est, 0
+	est := kvTokens(len(body))
+	prompt, prevCtx, prevBody, usedPrev := est, 0, 0, false
 	if c, ok := r.Context().Value(conversationCtxKey{}).(conversation); ok {
-		prevCtx = p.cacheTracker.LastContext(c.id, time.Now().UnixMilli())
-		if prevCtx > prompt {
-			prompt = prevCtx
+		prevCtx, prevBody = p.cacheTracker.LastContext(c.id, time.Now().UnixMilli())
+		switch {
+		case prevCtx > 0 && prevBody > 0 && prevBody <= len(body):
+			prompt, usedPrev = prevCtx+kvTokens(len(body)-prevBody), true
+		case prevCtx > prompt:
+			prompt, usedPrev = prevCtx, true
 		}
 	}
 	reserve := k.Reserve()
@@ -52,7 +66,7 @@ func (p *Proxy) kvAsk(r *http.Request, backend config.Model, body []byte) *sched
 		need, capped = backend.ContextPerRequest, true
 	}
 	return &sched.KVAsk{Tokens: need, Pool: k.Tokens, Bypass: k.Bypass(), Account: sched.KVAccount{
-		BodyBytes: len(body), BodyEst: est, PrevCtx: prevCtx, UsedPrev: prevCtx > est, Prompt: prompt,
+		BodyBytes: len(body), BodyEst: est, PrevCtx: prevCtx, PrevBodyBytes: prevBody, UsedPrev: usedPrev, Prompt: prompt,
 		Reserve: reserve, MaxTokens: mt, Uncapped: prompt + reserve, Capped: capped}}
 }
 
@@ -82,7 +96,7 @@ func kvRow(a *sched.KVAsk, u usage, heldFor time.Duration, retried, kvFullSeen b
 		return nil
 	}
 	c := a.Account
-	k := &store.KVRow{Charged: a.Tokens, PromptEst: c.Prompt, BodyEst: c.BodyEst, PrevCtx: c.PrevCtx, UsedPrev: c.UsedPrev,
+	k := &store.KVRow{Charged: a.Tokens, PromptEst: c.Prompt, BodyEst: c.BodyEst, PrevCtx: c.PrevCtx, PrevBodyBytes: c.PrevBodyBytes, UsedPrev: c.UsedPrev,
 		Reserve: c.Reserve, MaxTokens: c.MaxTokens, Uncapped: c.Uncapped, Capped: c.Capped, BodyBytes: c.BodyBytes,
 		HoldMS: heldFor.Milliseconds(), KVFull: kvFullOutcome(retried, kvFullSeen)}
 	k.SetUsage(u.PromptTokens, u.CompletionTokens)

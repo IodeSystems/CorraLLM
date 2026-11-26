@@ -667,6 +667,8 @@ var migrations = []string{
 	`ALTER TABLE child_key ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
 	// KV-admission telemetry (P89, 2026-11-26): new table only, see kv.go.
 	kvSchema,
+	// prev_body_bytes (2026-11-26): the previous turn's body size, for the next-turn KV estimate.
+	`ALTER TABLE activity_kv ADD COLUMN prev_body_bytes INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS idx_activity_kv_ts ON activity_kv(ts, served)`,
 }
 

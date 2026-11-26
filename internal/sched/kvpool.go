@@ -53,15 +53,18 @@ type KVAsk struct {
 
 // KVAccount is how a KVAsk's Tokens came about.
 type KVAccount struct {
-	BodyBytes int  // request body bytes
-	BodyEst   int  // body bytes / bytes-per-token estimate
-	PrevCtx   int  // the conversation's previous turn (prompt + completion); 0 = none
-	UsedPrev  bool // PrevCtx was larger than BodyEst and set the prompt figure
-	Prompt    int  // the prompt figure charged: max(BodyEst, PrevCtx)
-	Reserve   int  // output reserve charged
-	MaxTokens int  // the request's own max_tokens; 0 = none sent
-	Uncapped  int  // Prompt + Reserve before the contextPerRequest cap
-	Capped    bool // Tokens was cut to contextPerRequest
+	BodyBytes int // request body bytes
+	BodyEst   int // body bytes / bytes-per-token estimate
+	PrevCtx   int // the conversation's previous turn (prompt + completion); 0 = none
+	// PrevBodyBytes is that turn's body size; 0 = unknown. With it known and
+	// smaller than BodyBytes, Prompt is PrevCtx + the body's growth.
+	PrevBodyBytes int
+	UsedPrev      bool // PrevCtx set the prompt figure (grown by the body delta, or larger than BodyEst)
+	Prompt        int  // the prompt figure charged: PrevCtx + body growth, else max(BodyEst, PrevCtx)
+	Reserve       int  // output reserve charged
+	MaxTokens     int  // the request's own max_tokens; 0 = none sent
+	Uncapped      int  // Prompt + Reserve before the contextPerRequest cap
+	Capped        bool // Tokens was cut to contextPerRequest
 }
 
 // HeldFor is how long the pool held this request, from the first hold to its
