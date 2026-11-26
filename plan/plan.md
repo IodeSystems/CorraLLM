@@ -400,10 +400,13 @@ reasoning budget alone ≤ 8192, so the reserve can undercount. kv-full = "Conte
   Gaps: held-then-abandoned requests leave no row; no corrallm-side cap refusal (only llama-server's 400 is parsed).
 - ⚠ go.work → local agentkit v0.42 (ToolDispatcher returns llm.ToolResult) breaks internal/bench/judge → cmd/corrallm in the workspace build; GOWORK=off (pinned v0.28.0) builds; bin/deploy is GOWORK=off by design → deploys unaffected. Not P89.
 - ✅ C 8de1a46 (kv-full only in error shape) · d81036a (hold_ms per backend) · a4c8150 (kvBytesPerToken 3.3; multi-turn = prev ctx +
-  body growth/3.3, activity_kv.prev_body_bytes; double-counts prev completion — on the safe side). GOWORK=off tests pass. Deploying 11-26.: kv-only ratio ~3.3 B/tok (not the shared 4); multi-turn = prev ctx + new bytes/ratio; reserve 8192 kept (above p99).
-- ◐ D cap 100k: --kv-unified-per-slot 102400 + contextPerRequest 102400; owner 11-26 "Go now, we should 429 well". Backup ~/.corrallm/config-backup-pre-p89d-20261126.yaml.
-**next:** A data → C; audit B → deploy B. $20 fireworks timed budget 3 for dun DeepSeek test (owner 11-26, banked, expires 11-29 18:45Z; provider-wide, sk-aw4 can draw). **risks:** D restart cuts harness; estimate change can admit more → kv-full on all 4 streams.
-**blocking decisions:** D restart timing (owner). **optional extensions:** /tokenize exact count; per-key reserve.
+  body growth/3.3, activity_kv.prev_body_bytes; double-counts prev completion — on the safe side). GOWORK=off tests pass. ✅ LIVE 11-26 v0.3.0-160-ga1e2f79 (handoff, Swift kept).: kv-only ratio ~3.3 B/tok (not the shared 4); multi-turn = prev ctx + new bytes/ratio; reserve 8192 kept (above p99).
+- ◐ D cap 100k: --kv-unified-per-slot 102400 + contextPerRequest 102400; owner 11-26 "Go now, we should 429 well". ✅ LIVE 11-26 ~10:58 (drain 20 s, 4 in flight, 0 cut; load 3m44s); n_ctx/slot 102400, 4 slots;
+  5090 31,615/32,607 MiB (pool unchanged). First 15 min: 206×200, 0 429/5xx. Rollback: config load --force
+  ~/.corrallm/config-backup-pre-p89d-20261126.yaml + backend restart Swift-1.5-Qwen3.8-27B-Q6_K_S --drain 5m.
+**next:** 24 h read of activity_kv (overshoot>0 share, hold_ms by key, kv_full outcomes, cap refusals >100k) + 429 rate vs prior day; then
+  consider lowering kvBytesPerToken charge or reserve if overshoot stays well negative. $20 fireworks timed budget 3 for dun DeepSeek test (owner 11-26, banked, expires 11-29 18:45Z; provider-wide, sk-aw4 can draw). **risks:** higher charge (3.3 B/tok) → more holds/429 at 4 busy; two ~100k streams leave ~29k for the other 2 slots; kv-full hits all streams.
+**blocking decisions:** none open. **optional extensions:** /tokenize exact count; per-key reserve.
 
 ### ◐ P88 — Model page: prefill/generation tok/s by busy slots (live traffic) — 2026-11-24
 Owner: "yep live traffic" (option 1). Rebuild concurrency from activity rows (sweep-line over admitted→end spans, as
