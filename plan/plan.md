@@ -386,6 +386,25 @@ Status marks: ◻ todo · ◐ in progress · ✅ done · ⏸ parked · ❓ block
 Everything ✅ has moved to [`plan/done.md`](done.md) — this section is only what is
 still open. Items parked on hardware rather than on a decision are in §9.
 
+### ◐ P89 — KV admission: miss data, better estimates, Swift per-request cap 86k → 100k — 2026-11-26
+Owner 11-26: "200k per stream with admission?" → 100k instead (2 × 100k fits the 229,376 pool); "use size + max output, collect
+better data about our misses"; "finish this out now, use subagents". Today: kvAsk (internal/proxy/kvpool.go:28) = max(body/bytesPerToken,
+prev turn ctx) + min(max_tokens, reserve 8192), capped at contextPerRequest 86016. No max_tokens → llama-server n_predict unlimited;
+reasoning budget alone ≤ 8192, so the reserve can undercount. kv-full = "Context size has been exceeded" to EVERY request in the batch.
+- ✅ A data 11-26 (14 d, 153k Swift req; scratchpad p89a/a.py, b.py): prompt p50/p90/p99/max 29.7k/48.8k/62.3k/85.7k; completion
+  p99 4.4k, max 52k; 94 % send no max_tokens (sample 6,000), their completion p99 3.6k → reserve 8192 is above p99. bytes/token
+  p5/p50/p95 3.10/3.66/3.93 vs bytesPerTokenEstimate 4 (sampling.go:146) → body/4 undercounts 95 %, p95 by 9.1k. Body-only charge
+  < actual in 9 % (prev-turn term not replayed). Cap refusals 2 in 14 d (87,358 dun; 86,092 aw4) — both fit at 102,400. 0 kv-full.
+  52 hold log lines (rate-limited), need p50 61.7k.
+- ◐ B miss telemetry: ✅ code 23c6c05 + f901876 (activity_kv side table, corrallm_kv_* metrics); audit 11-26: no blocker, GOWORK=off go test ./... all pass; 2 minor fixes (kvFullSeen false positive on 200 text, hold_ms summed across walk) → in C; not deployed.
+  Gaps: held-then-abandoned requests leave no row; no corrallm-side cap refusal (only llama-server's 400 is parsed).
+- ⚠ go.work → local agentkit v0.42 (ToolDispatcher returns llm.ToolResult) breaks internal/bench/judge → cmd/corrallm in the workspace build; GOWORK=off (pinned v0.28.0) builds; bin/deploy is GOWORK=off by design → deploys unaffected. Not P89.
+- ✅ C 8de1a46 (kv-full only in error shape) · d81036a (hold_ms per backend) · a4c8150 (kvBytesPerToken 3.3; multi-turn = prev ctx +
+  body growth/3.3, activity_kv.prev_body_bytes; double-counts prev completion — on the safe side). GOWORK=off tests pass. Deploying 11-26.: kv-only ratio ~3.3 B/tok (not the shared 4); multi-turn = prev ctx + new bytes/ratio; reserve 8192 kept (above p99).
+- ◐ D cap 100k: --kv-unified-per-slot 102400 + contextPerRequest 102400; owner 11-26 "Go now, we should 429 well". Backup ~/.corrallm/config-backup-pre-p89d-20261126.yaml.
+**next:** A data → C; audit B → deploy B. $20 fireworks timed budget 3 for dun DeepSeek test (owner 11-26, banked, expires 11-29 18:45Z; provider-wide, sk-aw4 can draw). **risks:** D restart cuts harness; estimate change can admit more → kv-full on all 4 streams.
+**blocking decisions:** D restart timing (owner). **optional extensions:** /tokenize exact count; per-key reserve.
+
 ### ◐ P88 — Model page: prefill/generation tok/s by busy slots (live traffic) — 2026-11-24
 Owner: "yep live traffic" (option 1). Rebuild concurrency from activity rows (sweep-line over admitted→end spans, as
 aggregateSlotLoad does); per busy level k=1..slots: prefill tok/s and generation tok/s, aggregate + per slot, sample seconds.
