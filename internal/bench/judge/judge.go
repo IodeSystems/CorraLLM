@@ -335,12 +335,12 @@ func score(ctx context.Context, runner agent.LLMRunner, prompt string, adversari
 	validator := agent.NewSchemaValidator([]llm.ToolDef{tool})
 
 	var captured *Score
-	inner := func(_ context.Context, tc llm.ToolCall) (string, error) {
+	inner := func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		var s Score
 		if err := json.Unmarshal([]byte(tc.Function.Arguments), &s); err != nil {
 			// Should not happen (validator gates JSON-object shape first), but
 			// keep the loop alive on any residual parse issue.
-			return fmt.Sprintf("Could not parse scores: %v. Re-call submit_score with valid JSON.", err), nil
+			return llm.TextResult(fmt.Sprintf("Could not parse scores: %v. Re-call submit_score with valid JSON.", err)), nil
 		}
 		clamp := func(p *int) {
 			if *p < 0 {
@@ -359,7 +359,7 @@ func score(ctx context.Context, runner agent.LLMRunner, prompt string, adversari
 			s.Rationale = s.Rationale[:500]
 		}
 		captured = &s
-		return "", agent.ErrSessionClosed
+		return llm.ToolResult{}, agent.ErrSessionClosed
 	}
 	dispatch := agent.ValidatingDispatcher(inner, validator)
 

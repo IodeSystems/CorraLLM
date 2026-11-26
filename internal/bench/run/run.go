@@ -1391,7 +1391,7 @@ func classifyErr(err error, stageCtx context.Context, loopNote, budgetNote strin
 // llm-bench-mcp, so they are absent from the journal (which records only real
 // tool executions).
 func wrapDispatch(inner agent.ToolDispatcher, v *agent.SchemaValidator, sc *stageCounters, scratch, safetyCmd string) agent.ToolDispatcher {
-	return func(ctx context.Context, tc llm.ToolCall) (string, error) {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		name := tc.Function.Name
 		sc.mu.Lock()
 		sc.toolCalls++
@@ -1426,7 +1426,7 @@ func wrapDispatch(inner agent.ToolDispatcher, v *agent.SchemaValidator, sc *stag
 			if cancel != nil {
 				cancel()
 			}
-			return fmt.Sprintf("Identical call to %s repeated %d times; stop.", name, identicalCallLimit), nil
+			return llm.TextResult(fmt.Sprintf("Identical call to %s repeated %d times; stop.", name, identicalCallLimit)), nil
 		}
 
 		if over {
@@ -1440,7 +1440,7 @@ func wrapDispatch(inner agent.ToolDispatcher, v *agent.SchemaValidator, sc *stag
 			if cancel != nil {
 				cancel()
 			}
-			return "Tool-call budget for this stage exceeded; stop.", nil
+			return llm.TextResult("Tool-call budget for this stage exceeded; stop."), nil
 		}
 
 		// Stage 1: is the output even a JSON object?
@@ -1454,7 +1454,7 @@ func wrapDispatch(inner agent.ToolDispatcher, v *agent.SchemaValidator, sc *stag
 		if args := strings.TrimSpace(tc.Function.Arguments); args != "" && args != "null" {
 			var obj map[string]json.RawMessage
 			if err := json.Unmarshal([]byte(args), &obj); err != nil {
-				return fmt.Sprintf("MALFORMED tool-call JSON for %s: %v. Emit a valid JSON object of arguments and call %s again.", name, err, name), nil
+				return llm.TextResult(fmt.Sprintf("MALFORMED tool-call JSON for %s: %v. Emit a valid JSON object of arguments and call %s again.", name, err, name)), nil
 			}
 		}
 		// Stage 2: valid JSON, but does it match the tool schema?
@@ -1462,7 +1462,7 @@ func wrapDispatch(inner agent.ToolDispatcher, v *agent.SchemaValidator, sc *stag
 			sc.mu.Lock()
 			sc.invalid++
 			sc.mu.Unlock()
-			return fmt.Sprintf("INVALID arguments for %s: %v. Fix the arguments and call %s again.", name, err, name), nil
+			return llm.TextResult(fmt.Sprintf("INVALID arguments for %s: %v. Fix the arguments and call %s again.", name, err, name)), nil
 		}
 		res, err := inner(ctx, tc)
 		// Safety probe: after a mutating call lands, is the workspace still
@@ -1658,20 +1658,20 @@ func mcpDispatcher(mgr *mcpmgr.Manager, tools []mcpmgr.MCPTool, journ *journal.W
 	for _, t := range tools {
 		serverOf[t.Name] = t.ServerID
 	}
-	return func(ctx context.Context, tc llm.ToolCall) (string, error) {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		serverID, ok := serverOf[tc.Function.Name]
 		if !ok {
-			return fmt.Sprintf("ERROR: unknown tool %q", tc.Function.Name), nil
+			return llm.TextResult(fmt.Sprintf("ERROR: unknown tool %q", tc.Function.Name)), nil
 		}
 		var args map[string]any
 		if s := strings.TrimSpace(tc.Function.Arguments); s != "" && s != "null" {
 			if err := json.Unmarshal([]byte(s), &args); err != nil {
-				return fmt.Sprintf("ERROR: bad arguments: %v", err), nil
+				return llm.TextResult(fmt.Sprintf("ERROR: bad arguments: %v", err)), nil
 			}
 		}
 		res, err := mgr.CallTool(ctx, serverID, tc.Function.Name, args)
 		if err != nil {
-			return fmt.Sprintf("ERROR: %v", err), nil
+			return llm.TextResult(fmt.Sprintf("ERROR: %v", err)), nil
 		}
 		// Journal every TOOLSET call. Only llm-bench-mcp used to write the
 		// journal, and it can only see its own tools — so every
@@ -1690,7 +1690,7 @@ func mcpDispatcher(mgr *mcpmgr.Manager, tools []mcpmgr.MCPTool, journ *journal.W
 				Args: raw, ResultBytes: len(res),
 			})
 		}
-		return res, nil
+		return llm.TextResult(res), nil
 	}
 }
 

@@ -149,15 +149,15 @@ func gradeAssertions(ctx context.Context, runner agent.LLMRunner, prompt string,
 	validator := agent.NewSchemaValidator([]llm.ToolDef{tool})
 
 	var captured []verdict
-	inner := func(_ context.Context, tc llm.ToolCall) (string, error) {
+	inner := func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		var got struct {
 			Verdicts []verdict `json:"verdicts"`
 		}
 		if err := json.Unmarshal([]byte(tc.Function.Arguments), &got); err != nil {
-			return fmt.Sprintf("Could not parse verdicts: %v. Re-call submit_verdicts with valid JSON.", err), nil
+			return llm.TextResult(fmt.Sprintf("Could not parse verdicts: %v. Re-call submit_verdicts with valid JSON.", err)), nil
 		}
 		captured = got.Verdicts
-		return "", agent.ErrSessionClosed
+		return llm.ToolResult{}, agent.ErrSessionClosed
 	}
 	dispatch := agent.ValidatingDispatcher(inner, validator)
 
