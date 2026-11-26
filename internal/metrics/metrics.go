@@ -52,6 +52,28 @@ var (
 		Help: "Streams cut because the loop count reached the tolerance, by model and kind.",
 	}, []string{"model", "kind"})
 
+	kvOvershoot = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "corrallm_kv_overshoot_tokens",
+		Help:    "Actual prompt+completion tokens minus the KV tokens charged at admission, by model; negative: over-charged.",
+		Buckets: []float64{-60000, -30000, -15000, -8000, -4000, -2000, -1000, -250, 0, 250, 1000, 2000, 4000, 8000, 15000, 30000, 60000},
+	}, []string{"model"})
+
+	kvHold = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "corrallm_kv_hold_seconds",
+		Help:    "Time the KV pool held a request in the queue, by model; only requests it held.",
+		Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300},
+	}, []string{"model"})
+
+	kvFull = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "corrallm_kv_full_total",
+		Help: "Backend KV-full failures (\"Context size has been exceeded.\"), by model and outcome (retried-ok|retried-failed|mid-stream).",
+	}, []string{"model", "outcome"})
+
+	kvCapRefused = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "corrallm_kv_cap_refused_total",
+		Help: "Requests the backend refused for exceeding its per-request context window, by model.",
+	}, []string{"model"})
+
 	modelLoaded = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "corrallm_model_loaded",
 		Help: "1 while a model is resident (ready); series absent when not loaded.",
@@ -105,7 +127,7 @@ var (
 var spendGauges = []*prometheus.GaugeVec{spendEstimated, spendLimit, spendRemaining, spendResetsAt, spendPeriodStart, spendReconciledAt, spendReconciled}
 
 func init() {
-	reg.MustRegister(requests, tokens, cost, loopWatched, loopDetected, loopCount, loopInterrupted, modelLoaded, modelLoadTS)
+	reg.MustRegister(requests, tokens, cost, loopWatched, loopDetected, loopCount, loopInterrupted, kvOvershoot, kvHold, kvFull, kvCapRefused, modelLoaded, modelLoadTS)
 	for _, g := range spendGauges {
 		reg.MustRegister(g)
 	}
@@ -129,6 +151,24 @@ func Loop(model, kind string, loops int, interrupted bool) {
 	loopCount.WithLabelValues(model, kind).Add(float64(loops))
 	if interrupted {
 		loopInterrupted.WithLabelValues(model, kind).Inc()
+	}
+}
+
+// KV records one request charged by a model's KV pool (P89). overshoot is
+// observed only when measured; hold only when the pool held the request; outcome
+// is "" or "none" for no KV-full failure.
+func KV(model string, overshoot int, measured bool, hold time.Duration, outcome string, capRefused bool) {
+	if measured {
+		kvOvershoot.WithLabelValues(model).Observe(float64(overshoot))
+	}
+	if hold > 0 {
+		kvHold.WithLabelValues(model).Observe(hold.Seconds())
+	}
+	if outcome != "" && outcome != "none" {
+		kvFull.WithLabelValues(model, outcome).Inc()
+	}
+	if capRefused {
+		kvCapRefused.WithLabelValues(model).Inc()
 	}
 }
 

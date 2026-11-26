@@ -651,7 +651,7 @@ func (s *Scheduler) releaser(backend string, sl *slot) func(...Done) {
 // grant claims a slot (caller holds s.mu).
 func (bs *backendState) grant(sl *slot, now time.Time) {
 	sl.admitAt = now
-	bs.kvGrantLocked(sl)
+	bs.kvGrantLocked(sl, now)
 	bs.active++
 	bs.groupActive[sl.group]++
 	bs.slots = append(bs.slots, sl)

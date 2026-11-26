@@ -42,6 +42,35 @@ type KVAsk struct {
 	Bypass time.Duration // 0: config.DefaultKVBypassFor
 	// Held is set once the pool held this request in the queue.
 	Held atomic.Bool
+
+	// Accounting, set by the caller that sized the ask (proxy.kvAsk) and read
+	// back when the request is logged (P89). The scheduler does not use them.
+	Account KVAccount
+
+	heldAt atomic.Int64 // unix nanos the pool first held this request; 0 = never
+	heldNS atomic.Int64 // nanos from the first hold to the grant; 0 = not held or not granted
+}
+
+// KVAccount is how a KVAsk's Tokens came about.
+type KVAccount struct {
+	BodyBytes int  // request body bytes
+	BodyEst   int  // body bytes / bytes-per-token estimate
+	PrevCtx   int  // the conversation's previous turn (prompt + completion); 0 = none
+	UsedPrev  bool // PrevCtx was larger than BodyEst and set the prompt figure
+	Prompt    int  // the prompt figure charged: max(BodyEst, PrevCtx)
+	Reserve   int  // output reserve charged
+	MaxTokens int  // the request's own max_tokens; 0 = none sent
+	Uncapped  int  // Prompt + Reserve before the contextPerRequest cap
+	Capped    bool // Tokens was cut to contextPerRequest
+}
+
+// HeldFor is how long the pool held this request, from the first hold to its
+// grant; 0 when it was never held or has not been granted.
+func (a *KVAsk) HeldFor() time.Duration {
+	if a == nil {
+		return 0
+	}
+	return time.Duration(a.heldNS.Load())
 }
 
 type kvAskKey struct{}
@@ -114,6 +143,7 @@ func (bs *backendState) kvHoldLocked(backend string, w *waiter, now time.Time) {
 	if a == nil || !a.Held.CompareAndSwap(false, true) {
 		return
 	}
+	a.heldAt.Store(now.UnixNano())
 	bs.kvHolds++
 	bs.kvHoldsUnlogged++
 	if now.Sub(bs.kvLogAt) < kvLogEvery {
@@ -126,9 +156,12 @@ func (bs *backendState) kvHoldLocked(backend string, w *waiter, now time.Time) {
 
 // kvGrantLocked / kvReleaseLocked move a slot's ask in and out of the
 // in-service sum. Caller holds s.mu.
-func (bs *backendState) kvGrantLocked(sl *slot) {
+func (bs *backendState) kvGrantLocked(sl *slot, now time.Time) {
 	if sl.kv == nil {
 		return
+	}
+	if at := sl.kv.heldAt.Load(); at != 0 {
+		sl.kv.heldNS.Store(max(now.UnixNano()-at, 0))
 	}
 	bs.kvPool = sl.kv.Pool
 	bs.kvInService += sl.kv.Tokens

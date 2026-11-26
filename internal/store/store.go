@@ -665,6 +665,9 @@ var migrations = []string{
 	// runs under ZDR.
 	`ALTER TABLE activity ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE child_key ADD COLUMN zdr INTEGER NOT NULL DEFAULT 0`,
+	// KV-admission telemetry (P89, 2026-11-26): new table only, see kv.go.
+	kvSchema,
+	`CREATE INDEX IF NOT EXISTS idx_activity_kv_ts ON activity_kv(ts, served)`,
 }
 
 // dropStaleProbeTables removes a bench_probe_results created before A/B arms
@@ -1051,6 +1054,10 @@ type Activity struct {
 	// Cache is the turn's prompt-cache attribution (P75), written to
 	// activity_cache in the row's transaction. nil for anything not attributed.
 	Cache *CacheRow
+	// KV is what the KV pool charged the request and what it used (P89),
+	// written to activity_kv after the row. nil on a model without kvPool.
+	// Numeric only: kept under ZDR.
+	KV *KVRow
 	// Note says what corrallm changed in the request on the way to the
 	// backend (P73): clamp lowered max_tokens, align translated a field by the
 	// capability record. "; "-separated; "" when nothing changed.
@@ -1156,6 +1163,12 @@ func (s *Store) InsertActivityID(a Activity) (int64, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	if a.KV != nil {
+		// Like the cache row: describes the request, never fatal to it.
+		if err := s.insertKV(id, a.TS, a.Served, a.KV); err != nil {
+			slog.Warn("activity_kv insert", "activity", id, "err", err)
+		}
+	}
 	conv, msgs := a.Conversation, a.ConversationMessages
 	if conv == "" {
 		// NO CONVERSATION, STILL A CONTEXT. An embedding or a rerank carries
@@ -1227,6 +1240,9 @@ func (s *Store) PruneActivity(beforeMS int64) (int64, error) {
 	// The cache attribution and the lifecycle it was read against age with the
 	// conversations they describe.
 	if _, err := s.db.Exec(`DELETE FROM activity_cache WHERE ts < ?`, beforeMS); err != nil {
+		return 0, err
+	}
+	if _, err := s.db.Exec(`DELETE FROM activity_kv WHERE ts < ?`, beforeMS); err != nil {
 		return 0, err
 	}
 	if _, err := s.db.Exec(`DELETE FROM backend_event WHERE ts < ?`, beforeMS); err != nil {

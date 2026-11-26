@@ -209,3 +209,23 @@ func TestKVPoolOffWithoutAsk(t *testing.T) {
 		r()
 	}
 }
+
+// HeldFor is the time on the pool's hold, first hold to grant, and 0 for a
+// request the pool never held.
+func TestKVAskHeldFor(t *testing.T) {
+	b := newKVBox(t)
+	ctx := context.Background()
+	a := b.admit(ctx, 60)
+	b.granted(a, "a")
+	if a.ask.HeldFor() != 0 {
+		t.Errorf("a was never held, HeldFor %v", a.ask.HeldFor())
+	}
+	c := b.admit(ctx, 50)
+	b.queued(c, "c")
+	b.advance(7 * time.Second)
+	a.release()
+	b.granted(c, "c after release")
+	if got := c.ask.HeldFor(); got != 7*time.Second {
+		t.Errorf("c HeldFor %v, want 7s", got)
+	}
+}
