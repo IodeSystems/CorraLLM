@@ -3,6 +3,21 @@
 Things deliberately NOT being built now. Each says what it is, why it is parked,
 and what would make it worth starting. Nothing here is committed work.
 
+## agentkit v0.28.0 → v0.43.0 bump (provider-keyed capability records) — 2026-11-26
+
+**What.** agentkit-5c (cross-session, 11-26): v0.43.0 keys the capability record by endpoint+model+provider; provider =
+route from `X-Corrallm-Served` (incl. late SSE `: x-corrallm-served:` comment), joined with OpenRouter body `provider` /
+`error.metadata.provider_name`. No new corrallm field needed. Port: internal/proxy/capability.go + internal/store/capability.go
+call `(*llm.Client).LearnResponseFrom(sent map[string]any, status int, h http.Header, respBody []byte) bool`
+(agentkit llm/capabilities_passthrough.go:57) with the backend's headers; stored records gain a provider key
+(Learned.Provider, ProviderCapabilities()); facts land under the served model id, not ""; SetCapabilities replaces only
+in.Provider's record. Not checked live (agentkit's claim).
+**Why parked.** go.mod pins v0.28.0; 15 minors of drift. Known break: v0.42 `agent.ToolDispatcher` returns `llm.ToolResult`
+→ internal/bench/judge (assertions.go:162, judge.go:364) fails in the workspace build. Bump = behavior change across bench +
+capability store; owner call.
+**Start when.** Owner OKs the bump. Also flagged (not built, owner call): an `X-Corrallm-Provider` header / `provider` on
+every proxied error — agentkit says it does not need it.
+
 ## UI toolchain: TypeScript 7 + oxlint type-aware lint (fleet X-LINT-2)
 
 **What.** `ui/` is on TypeScript ^6.0.3 + eslint ^10.9.1 + typescript-eslint
