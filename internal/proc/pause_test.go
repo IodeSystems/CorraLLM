@@ -597,3 +597,113 @@ func TestRepinRetriesPastTeardown(t *testing.T) {
 	}
 	t.Errorf("pinned model never recovered after the teardown race: %+v", mgr.Snapshot().Models)
 }
+
+// A pause row written behind the daemon's back (the CLI) is applied by
+// SyncPauses like the API op: the request in flight finishes, then the process
+// goes; a new request is refused meanwhile.
+func TestSyncPausesDrainsInFlight(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore()
+	mgr := NewManager(cfg)
+	mgr.healthTimeout = 5 * time.Second
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+	ctx := context.Background()
+
+	_, done, _, err := mgr.EnsureReady(ctx, "A", cfg.Models["A"], nil, nil)
+	if err != nil {
+		t.Fatalf("EnsureReady: %v", err)
+	}
+	// The ref from that first call is the in-flight request.
+	_ = st.SavePause("A", "cli (test)", time.Now().UnixMilli(), 0)
+	mgr.SyncPauses(ctx)
+
+	if !mgr.IsPaused("A") {
+		t.Fatal("sync did not pause A")
+	}
+	if got := mgr.Snapshot(); len(got.Models) != 1 {
+		t.Fatalf("in-flight request was cut: %+v", got.Models)
+	}
+	mgr.mu.Lock()
+	draining := mgr.procs["A"] != nil && mgr.procs["A"].Draining()
+	mgr.mu.Unlock()
+	if !draining {
+		t.Error("A is not draining")
+	}
+	if _, _, _, err := mgr.EnsureReady(ctx, "A", cfg.Models["A"], nil, nil); err == nil {
+		t.Error("a paused model must refuse new requests")
+	}
+	// Idempotent: a second sync changes nothing.
+	mgr.SyncPauses(ctx)
+	if !mgr.IsPaused("A") {
+		t.Error("second sync lost the pause")
+	}
+	// The last request finishing lets the process go.
+	done()
+	deadline := time.Now().Add(evictGrace + 5*time.Second)
+	for time.Now().Before(deadline) && len(mgr.Snapshot().Models) != 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := mgr.Snapshot(); len(got.Models) != 0 {
+		t.Errorf("A still resident after the drain: %+v", got.Models)
+	}
+}
+
+func TestSyncPausesIdleUnloadsAndUnpauseRewarms(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	m := cfg.Models["A"]
+	m.Persistent = true
+	cfg.Models["A"] = m
+	st := newMemPauseStore()
+	mgr := NewManager(cfg)
+	mgr.healthTimeout = 5 * time.Second
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+	ctx := context.Background()
+
+	if _, err := mgr.LoadModel(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SavePause("A", "cli", time.Now().UnixMilli(), 0)
+	mgr.SyncPauses(ctx)
+	if got := mgr.Snapshot(); len(got.Models) != 0 {
+		t.Fatalf("pause left it resident: %+v", got.Models)
+	}
+
+	_ = st.DeletePause("A")
+	mgr.SyncPauses(ctx)
+	if mgr.IsPaused("A") {
+		t.Fatal("sync did not lift the pause")
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		if snap := mgr.Snapshot(); len(snap.Models) == 1 && snap.Models[0].State == string(StateReady) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("pinned model not re-warmed: %+v", mgr.Snapshot().Models)
+}
+
+// Sync never lifts a pause made in memory after it read the rows, and drops a
+// row that already expired instead of applying it.
+func TestSyncPausesKeepsNewerAndDropsExpired(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore(PersistedPause{Target: "B", Reason: "old", AtMS: 1, ResumeAtMS: 2})
+	mgr := NewManager(cfg)
+	mgr.UsePauseStore(st)
+	st.rows["B"] = PersistedPause{Target: "B", Reason: "old", AtMS: 1, ResumeAtMS: 2}
+	defer mgr.Shutdown()
+
+	// Memory-only pause stamped in the future relative to the read.
+	mgr.mu.Lock()
+	mgr.paused["A"] = Pause{Key: "A", At: time.Now().Add(time.Minute)}
+	mgr.mu.Unlock()
+	mgr.SyncPauses(context.Background())
+	if !mgr.IsPaused("A") {
+		t.Error("sync lifted a pause newer than its read")
+	}
+	if mgr.IsPaused("B") || st.has("B") {
+		t.Error("expired row was applied or kept")
+	}
+}

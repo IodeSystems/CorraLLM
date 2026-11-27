@@ -535,3 +535,83 @@ func (m *Manager) sweepPauses(ctx context.Context) {
 		m.repin(ctx, key)
 	}
 }
+
+// SyncPauses makes the in-memory pauses match the durable rows, applying each
+// difference the way the API op would. It is the daemon's half of
+// `corrallm pause|unpause`, which writes model_pause directly (the admin token
+// may be disabled) and then asks for a reload.
+//
+//   - A row with no live pause (or a different one) becomes a pause. A newly
+//     paused process goes through unloadKey with force, exactly as pauseKey:
+//     in-flight requests finish, then it goes.
+//   - A live pause with no row is lifted and a pinned process re-warmed, as
+//     unpauseKey does. The row is already gone, so nothing is deleted.
+//   - A row already past its resume time is deleted, not applied.
+//
+// A pause set in memory AFTER the rows were read is kept: PauseModel updates
+// memory before the store, so a sync that raced it would otherwise lift a
+// pause the operator had just made.
+func (m *Manager) SyncPauses(ctx context.Context) {
+	m.mu.Lock()
+	s := m.pauseStore
+	m.mu.Unlock()
+	if s == nil {
+		return
+	}
+	readAt := time.Now()
+	rows, err := s.LoadPauses()
+	if err != nil {
+		slog.Warn("pause: sync failed, keeping current pauses", "err", err)
+		return
+	}
+	want := make(map[string]Pause, len(rows))
+	var stale []string
+	for _, r := range rows {
+		p := Pause{Key: r.Target, Reason: r.Reason, At: time.UnixMilli(r.AtMS)}
+		if r.ResumeAtMS > 0 {
+			p.ResumeAt = time.UnixMilli(r.ResumeAtMS)
+		}
+		if p.Expired(readAt) {
+			stale = append(stale, r.Target)
+			continue
+		}
+		want[r.Target] = p
+	}
+
+	var added, lifted []string
+	m.mu.Lock()
+	if m.paused == nil {
+		m.paused = map[string]Pause{}
+	}
+	for key, p := range want {
+		old, was := m.paused[key]
+		m.paused[key] = p
+		if !was || old.Expired(readAt) {
+			added = append(added, key)
+		}
+	}
+	for key, p := range m.paused {
+		if _, ok := want[key]; !ok && p.At.Before(readAt) {
+			delete(m.paused, key)
+			lifted = append(lifted, key)
+		}
+	}
+	m.mu.Unlock()
+	sort.Strings(added)
+	sort.Strings(lifted)
+
+	for _, key := range stale {
+		m.dropPersisted(key)
+	}
+	for _, key := range added {
+		p := want[key]
+		slog.Info("pause: paused by sync", "target", key, "reason", p.Reason, "until", p.ResumeAt)
+		if _, err := m.unloadKey(key, p.Label(), true, "pause:"+p.Reason); err != nil {
+			slog.Info("pause: sync unload skipped", "target", key, "why", err)
+		}
+	}
+	for _, key := range lifted {
+		slog.Info("pause: resumed by sync", "target", key)
+		m.repin(ctx, key)
+	}
+}
