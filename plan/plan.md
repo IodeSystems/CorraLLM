@@ -390,43 +390,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✅ P92 pause/unpause CLI — live 11-27; see done.md. Use it for windows: `corrallm pause <served-name> --for 30m`.
 
-### ⏸ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
-Owner 11-27: set up, flip to it for benchmarking; during a flip live traffic FALLS TO Kintsugi (lane member behind Swift);
-KV q8_0; arms = Swift + Kintsugi only. Facts: HF CaryPalmer/Kintsugi-27B, Kintsugi-27B-12G.gguf 10,546,687,168 B; engine =
-PrismML llama.cpp fork, release src tarball 7d9bb6296 (v1.1.7), github.com/professorpalmer/Kintsugi-27B engine/README.md;
-own template templates/kintsugi.jinja; documented -np 1 only. BFCL: their benchmarks/bfcl/bfcl_run.py, gorilla 6ea5797,
-800 entries, temp 0.001, seeded, effort medium, thinking budget 20480. Published 505 vs 461 /800 (mixed setups). 3080: no fit.
-Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB/tok, Swift's) → 4 × 147k.
-- ✅ N1 11-27: engine built by hand (tarball sha256 ok; no public git at 7d9bb6296) → ~/.corrallm/tools/kintsugi/builds/20261127-204418-7d9bb629
-  (CUDA 13.3, 120-real, clang); gguf + mmproj sha256 = HF; template ~/.corrallm/models/kintsugi/kintsugi.jinja; MTP head present.
-  Fork lacks --kv-unified-per-slot, --spec-draft-vocab/-sampling, --cache-ram-policy, p6-p9 env. Snippets scratchpad p91/ (port 5808).
-- ✅ N2 11-27: ~/bench/bfcl (Kintsugi repo 91c8efc, gorilla 6ea5797, uv py3.11), run_arm.sh <model> <outdir>; key llm-bench
-  (group batch). Smoke 5 base entries Swift 3/5; 227 s/entry, 81k prompt (95 % cached) + 1.7k completion tok/entry, 13/86 calls 429
-  (bumped/rejected, retried). Full 800 ≈ 50 h/arm at 1 thread. Their effort/20480 budget/262k ctx are server-side, not sent;
-  corrallm injects reasoning budget ≤ 8192 for both arms (max seen 439).
-- ✅ N3 11-27 13:08-13:26 (config disabled:true + backend restart; restore = config load + reload ONLY — keepWarm sweeper
-  respawns; a 2nd restart cost Swift 4.5 min more). Window 23×200, 6×429, 3×503, 0 cut. Disabled → callers got 404 + model
-  gone from /v1/models (dun hit it). Kintsugi on :5899, q8_0 KV, MTP: np1 c131072 13,687 MiB 60.9 tok/s; np2 unified c262144
-  19,419 MiB agg 90.9 [62.0, 28.9]; np4 unified c524288 29,805 MiB agg 66.9 [15.5, 32.4, 8.4, 10.6] (Swift 4 busy: 146);
-  c589824 OOM on first decode. ~44.8 KiB/tok incl. compute delta. 139k + 3 small → 500 to ALL 4 ("failed to find a memory slot"
-  in MTP draft ctx, 82,944 tok shared, spec-draft-window 16384). Tool calls ok; features: param delimiter LOSSY, GBNF refused (500).
-  Files scratchpad p91/n3/.
-- ⏸ N4 (owner 11-27: keep Swift for throughput unless the gguf runs on OUR llama.cpp fork → port feasibility study) Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
-- ⏸ N5 Swift arm STOPPED by owner 11-27 ~15:10 at 62/200 (1 h 37 m, THREADS=2, batch; 768×200 / 152×429 retried, 0 failed entries).
-  Partial eval (--partial-eval): base 36/50 = 72 % (95 % CI ≈ ±12 pt); long_context 5/12 = 42 % (n too small); miss_func/miss_param
-  not reached. Published (all 200/category, other setups): base Kintsugi 149 = 74.5 %, Qwen3.8 BF16 139 = 69.5 %; long_context
-  69.5 % / 63.5 %. Resume = re-run the same run_arm.sh command (skips done ids). Out ~/bench/bfcl/out-swift-200/score/.
-**next:** none — PARKED. Resume condition: owner decides (a) resume Swift arm (same run_arm.sh, skips done ids), (b) run the
-Kintsugi arm, or (c) start the Escha port (see port study). **risks:** Swift-arm BFCL load on live traffic (152×429 in 1 h 37 m);
-Kintsugi arm needs a flip (Swift disabled → callers 404, see N3). **blocking decisions:** owner — which of (a)/(b)/(c), or drop P91.
-- ✅ port study 11-27 (scratchpad p91/port/): FEASIBLE-LARGE. Format = Escha W2 (QTIP trellis, exllamav3 layout), stock ggml types
-  (400 × I16 blk.N.<proj>.escha_code + F16 escha_rin/rout + shared escha_lut/dep_k2/k3); new ops GGML_OP_ESCHA_MUL_MAT (+_MOE).
-  Dense-only slice ≈ 4.5k lines: ggml-cuda escha-gemv.cu 638 + escha-moe.cu dense prefill 533-1704 + exl3/*.cuh ~700 + ~1.2k
-  integration (ggml-cuda.cu dispatch, CPU ref op ggml-cpu/ops.cpp:11632, llama-graph build_escha_mm, models/qwen35.cpp, loader,
-  arch). Fork base ≈ upstream 790b5713c (08-25). --kv-vram-cells optional. Upstream issue #26305 closed stale, no PR; MIT
-  (engine, exl3, Ajay9o9/llama.cpp-escha). Est 3-5 days + weekly rebase churn in qwen35.cpp/ggml-cuda.cu; sm_120 unvalidated.
-  Open: the np4 slowdown (66.9 agg) may be the Escha kernel at batch>1, which a port does not fix.
-**optional extensions:** KLD of Kintsugi vs BF16; q4_0 KV arm.
+- ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
 ### ◐ P89 — KV admission: miss data, better estimates, Swift per-request cap 86k → 100k — 2026-11-26
 Owner 11-26: "200k per stream with admission?" → 100k instead (2 × 100k fits the 229,376 pool); "use size + max output, collect
