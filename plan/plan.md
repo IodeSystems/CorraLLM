@@ -402,9 +402,15 @@ Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB
   (group batch). Smoke 5 base entries Swift 3/5; 227 s/entry, 81k prompt (95 % cached) + 1.7k completion tok/entry, 13/86 calls 429
   (bumped/rejected, retried). Full 800 ≈ 50 h/arm at 1 thread. Their effort/20480 budget/262k ctx are server-side, not sent;
   corrallm injects reasoning budget ≤ 8192 for both arms (max seen 439).
-- ◐ N3 (owner "Now" 11-27 13:0x; agent) pause window: load test --parallel 1/2/4 --kv-unified q8_0, VRAM, `corrallm features`.
+- ✅ N3 11-27 13:08-13:26 (config disabled:true + backend restart; restore = config load + reload ONLY — keepWarm sweeper
+  respawns; a 2nd restart cost Swift 4.5 min more). Window 23×200, 6×429, 3×503, 0 cut. Disabled → callers got 404 + model
+  gone from /v1/models (dun hit it). Kintsugi on :5899, q8_0 KV, MTP: np1 c131072 13,687 MiB 60.9 tok/s; np2 unified c262144
+  19,419 MiB agg 90.9 [62.0, 28.9]; np4 unified c524288 29,805 MiB agg 66.9 [15.5, 32.4, 8.4, 10.6] (Swift 4 busy: 146);
+  c589824 OOM on first decode. ~44.8 KiB/tok incl. compute delta. 139k + 3 small → 500 to ALL 4 ("failed to find a memory slot"
+  in MTP draft ctx, 82,944 tok shared, spec-draft-window 16384). Tool calls ok; features: param delimiter LOSSY, GBNF refused (500).
+  Files scratchpad p91/n3/.
 - ◻ N4 Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
-- ◻ N5 BFCL Swift arm: owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
+- ◐ N5 BFCL Swift arm started 11-27 ~13:30 (out ~/bench/bfcl/out-swift-200, log .log): owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
 **next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
 tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
 **optional extensions:** KLD of Kintsugi vs BF16; q4_0 KV arm.
