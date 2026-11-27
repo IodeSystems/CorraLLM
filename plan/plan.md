@@ -423,6 +423,13 @@ Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB
 - ◐ N5 BFCL Swift arm started 11-27 ~13:30 (out ~/bench/bfcl/out-swift-200, log .log): owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
 **next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
 tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
+- ✅ port study 11-27 (scratchpad p91/port/): FEASIBLE-LARGE. Format = Escha W2 (QTIP trellis, exllamav3 layout), stock ggml types
+  (400 × I16 blk.N.<proj>.escha_code + F16 escha_rin/rout + shared escha_lut/dep_k2/k3); new ops GGML_OP_ESCHA_MUL_MAT (+_MOE).
+  Dense-only slice ≈ 4.5k lines: ggml-cuda escha-gemv.cu 638 + escha-moe.cu dense prefill 533-1704 + exl3/*.cuh ~700 + ~1.2k
+  integration (ggml-cuda.cu dispatch, CPU ref op ggml-cpu/ops.cpp:11632, llama-graph build_escha_mm, models/qwen35.cpp, loader,
+  arch). Fork base ≈ upstream 790b5713c (08-25). --kv-vram-cells optional. Upstream issue #26305 closed stale, no PR; MIT
+  (engine, exl3, Ajay9o9/llama.cpp-escha). Est 3-5 days + weekly rebase churn in qwen35.cpp/ggml-cuda.cu; sm_120 unvalidated.
+  Open: the np4 slowdown (66.9 agg) may be the Escha kernel at batch>1, which a port does not fix.
 **optional extensions:** KLD of Kintsugi vs BF16; q4_0 KV arm.
 
 ### ◐ P89 — KV admission: miss data, better estimates, Swift per-request cap 86k → 100k — 2026-11-26
