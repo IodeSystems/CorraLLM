@@ -395,11 +395,16 @@ PrismML llama.cpp fork, release src tarball 7d9bb6296 (v1.1.7), github.com/profe
 own template templates/kintsugi.jinja; documented -np 1 only. BFCL: their benchmarks/bfcl/bfcl_run.py, gorilla 6ea5797,
 800 entries, temp 0.001, seeded, effort medium, thinking budget 20480. Published 505 vs 461 /800 (mixed setups). 3080: no fit.
 Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB/tok, Swift's) → 4 × 147k.
-- ◐ N1 fork tool `kintsugi` (no auto-rebuild) + model files (gguf, base Qwen3.8 mmproj) — agent.
-- ◐ N2 BFCL harness venv + 5-entry smoke on Swift (live, no downtime) — agent.
-- ◻ N3 pause window (not near 06:00): load test --parallel 1/2/4 --kv-unified q8_0, VRAM, `corrallm features`.
+- ✅ N1 11-27: engine built by hand (tarball sha256 ok; no public git at 7d9bb6296) → ~/.corrallm/tools/kintsugi/builds/20261127-204418-7d9bb629
+  (CUDA 13.3, 120-real, clang); gguf + mmproj sha256 = HF; template ~/.corrallm/models/kintsugi/kintsugi.jinja; MTP head present.
+  Fork lacks --kv-unified-per-slot, --spec-draft-vocab/-sampling, --cache-ram-policy, p6-p9 env. Snippets scratchpad p91/ (port 5808).
+- ✅ N2 11-27: ~/bench/bfcl (Kintsugi repo 91c8efc, gorilla 6ea5797, uv py3.11), run_arm.sh <model> <outdir>; key llm-bench
+  (group batch). Smoke 5 base entries Swift 3/5; 227 s/entry, 81k prompt (95 % cached) + 1.7k completion tok/entry, 13/86 calls 429
+  (bumped/rejected, retried). Full 800 ≈ 50 h/arm at 1 thread. Their effort/20480 budget/262k ctx are server-side, not sent;
+  corrallm injects reasoning budget ≤ 8192 for both arms (max seen 439).
+- ◐ N3 (owner "Now" 11-27 13:0x; agent) pause window: load test --parallel 1/2/4 --kv-unified q8_0, VRAM, `corrallm features`.
 - ◻ N4 Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
-- ◻ N5 BFCL full: Swift arm live, low priority. ◻ N6 flip, BFCL Kintsugi arm, flip back.
+- ◻ N5 BFCL Swift arm: owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
 **next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
 tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
 **optional extensions:** KLD of Kintsugi vs BF16; q4_0 KV arm.
