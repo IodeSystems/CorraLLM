@@ -412,7 +412,10 @@ Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB
   in MTP draft ctx, 82,944 tok shared, spec-draft-window 16384). Tool calls ok; features: param delimiter LOSSY, GBNF refused (500).
   Files scratchpad p91/n3/.
 - ⏸ N4 (owner 11-27: keep Swift for throughput unless the gguf runs on OUR llama.cpp fork → port feasibility study) Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
-- ◐ N5 BFCL Swift arm started 11-27 ~13:30 (out ~/bench/bfcl/out-swift-200, log .log): owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
+- ⏸ N5 Swift arm STOPPED by owner 11-27 ~15:10 at 62/200 (1 h 37 m, THREADS=2, batch; 768×200 / 152×429 retried, 0 failed entries).
+  Partial eval (--partial-eval): base 36/50 = 72 % (95 % CI ≈ ±12 pt); long_context 5/12 = 42 % (n too small); miss_func/miss_param
+  not reached. Published (all 200/category, other setups): base Kintsugi 149 = 74.5 %, Qwen3.8 BF16 139 = 69.5 %; long_context
+  69.5 % / 63.5 %. Resume = re-run the same run_arm.sh command (skips done ids). Out ~/bench/bfcl/out-swift-200/score/.
 **next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
 tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
 - ✅ port study 11-27 (scratchpad p91/port/): FEASIBLE-LARGE. Format = Escha W2 (QTIP trellis, exllamav3 layout), stock ggml types
