@@ -388,17 +388,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✅ P90 agentkit v0.43 port — live 11-26 v0.3.0-166-g88afb73; see done.md.
 
-### ◐ P92 — `corrallm pause|unpause` CLI (DB-direct + reload; admin token stays disabled) — 2026-11-27
-Owner 11-27 "build out the pause/unpause". Why: every pause path is /api/* behind auth.Middleware (admin token disabled,
-SSO only); N3 used `disabled: true` → callers got 404 + model left /v1/models. Daemon reads model_pause only at boot
-(internal/proc/pause.go:106 UsePauseStore). Build: CLI writes model_pause (reason, resumeAt, by) DB-direct → SIGHUP main pid
-(reload) → daemon re-reads pauses on reload and applies them like the API op (drain/unload, lane filterByPaused, 503,
-resumeAt sweeper). unpause = delete row + reload → keepWarm/persistent re-warm.
-- ✅ a1abdaf (SyncPauses on SIGHUP, pause.go:554, main.go:1462) + 1669258 (cmd/corrallm/pausecmd.go) + 1755796 (audit fixes: API pause
-  fails if row not persisted; pauseOps mutex serializes pause/unpause/sweeper/sync; DeleteStalePause conditional). Paused = 429
-  type paused + Retry-After, /v1/models state paused, lane falls through. ◐ deploy + live test on a small model (not Swift).
-**next:** implement. **risks:** reload-time pause must drain, not cut; races with API pauses; lazy expiry on read.
-**blocking decisions:** none. **optional extensions:** `corrallm pause --list`.
+- ✅ P92 pause/unpause CLI — live 11-27; see done.md. Use it for windows: `corrallm pause <served-name> --for 30m`.
 
 ### ◐ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
 Owner 11-27: set up, flip to it for benchmarking; during a flip live traffic FALLS TO Kintsugi (lane member behind Swift);

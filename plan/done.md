@@ -32,6 +32,20 @@ facts under served model id, not "". Known break: v0.42 agent.ToolDispatcher ret
 **next:** port. **risks:** 15 minors of drift (other API changes); stored capability rows keyed "" need migration or re-learn.
 **blocking decisions:** none. **optional extensions:** none.
 
+### ✅ P92 — `corrallm pause|unpause` CLI (DB-direct + reload; admin token stays disabled) — 2026-11-27
+Owner 11-27 "build out the pause/unpause". Why: every pause path is /api/* behind auth.Middleware (admin token disabled,
+SSO only); N3 used `disabled: true` → callers got 404 + model left /v1/models. Daemon reads model_pause only at boot
+(internal/proc/pause.go:106 UsePauseStore). Build: CLI writes model_pause (reason, resumeAt, by) DB-direct → SIGHUP main pid
+(reload) → daemon re-reads pauses on reload and applies them like the API op (drain/unload, lane filterByPaused, 503,
+resumeAt sweeper). unpause = delete row + reload → keepWarm/persistent re-warm.
+- ✅ a1abdaf (SyncPauses on SIGHUP, pause.go:554, main.go:1462) + 1669258 (cmd/corrallm/pausecmd.go) + 1755796 (audit fixes: API pause
+  fails if row not persisted; pauseOps mutex serializes pause/unpause/sweeper/sync; DeleteStalePause conditional). Paused = 429
+  type paused + Retry-After, /v1/models state paused, lane falls through. ✅ LIVE 11-27 v0.3.0-176-gbd482e5 (handoff). Live test local-LightOnOCR-3-4B (3080): pause --for 5m → unloaded (7,083 → 866 MiB),
+  /v1/models state paused, 429 type paused Retry-After 30; unpause → state absent, next request 200. Swift untouched.
+  Note: CLI takes the SERVED name (local-…), not the config key; `unknown model "LightOnOCR-3-4B"` gives no hint (icebox: suggest).
+**next:** implement. **risks:** reload-time pause must drain, not cut; races with API pauses; lazy expiry on read.
+**blocking decisions:** none. **optional extensions:** `corrallm pause --list`.
+
 ## ✅ P51 — production 2-8x slower after the OS upgrade: builds linked the distro's CUDA 12.4 — 2026-10-06
 
 Owner noticed tp/s 172. Live: from 2026-10-05 00:08 (first spawn on the first build compiled after the
