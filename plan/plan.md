@@ -390,7 +390,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✅ P92 pause/unpause CLI — live 11-27; see done.md. Use it for windows: `corrallm pause <served-name> --for 30m`.
 
-### ◐ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
+### ⏸ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
 Owner 11-27: set up, flip to it for benchmarking; during a flip live traffic FALLS TO Kintsugi (lane member behind Swift);
 KV q8_0; arms = Swift + Kintsugi only. Facts: HF CaryPalmer/Kintsugi-27B, Kintsugi-27B-12G.gguf 10,546,687,168 B; engine =
 PrismML llama.cpp fork, release src tarball 7d9bb6296 (v1.1.7), github.com/professorpalmer/Kintsugi-27B engine/README.md;
@@ -416,8 +416,9 @@ Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB
   Partial eval (--partial-eval): base 36/50 = 72 % (95 % CI ≈ ±12 pt); long_context 5/12 = 42 % (n too small); miss_func/miss_param
   not reached. Published (all 200/category, other setups): base Kintsugi 149 = 74.5 %, Qwen3.8 BF16 139 = 69.5 %; long_context
   69.5 % / 63.5 %. Resume = re-run the same run_arm.sh command (skips done ids). Out ~/bench/bfcl/out-swift-200/score/.
-**next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
-tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
+**next:** none — PARKED. Resume condition: owner decides (a) resume Swift arm (same run_arm.sh, skips done ids), (b) run the
+Kintsugi arm, or (c) start the Escha port (see port study). **risks:** Swift-arm BFCL load on live traffic (152×429 in 1 h 37 m);
+Kintsugi arm needs a flip (Swift disabled → callers 404, see N3). **blocking decisions:** owner — which of (a)/(b)/(c), or drop P91.
 - ✅ port study 11-27 (scratchpad p91/port/): FEASIBLE-LARGE. Format = Escha W2 (QTIP trellis, exllamav3 layout), stock ggml types
   (400 × I16 blk.N.<proj>.escha_code + F16 escha_rin/rout + shared escha_lut/dep_k2/k3); new ops GGML_OP_ESCHA_MUL_MAT (+_MOE).
   Dense-only slice ≈ 4.5k lines: ggml-cuda escha-gemv.cu 638 + escha-moe.cu dense prefill 533-1704 + exl3/*.cuh ~700 + ~1.2k
