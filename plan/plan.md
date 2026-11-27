@@ -388,6 +388,16 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✅ P90 agentkit v0.43 port — live 11-26 v0.3.0-166-g88afb73; see done.md.
 
+### ◐ P92 — `corrallm pause|unpause` CLI (DB-direct + reload; admin token stays disabled) — 2026-11-27
+Owner 11-27 "build out the pause/unpause". Why: every pause path is /api/* behind auth.Middleware (admin token disabled,
+SSO only); N3 used `disabled: true` → callers got 404 + model left /v1/models. Daemon reads model_pause only at boot
+(internal/proc/pause.go:106 UsePauseStore). Build: CLI writes model_pause (reason, resumeAt, by) DB-direct → SIGHUP main pid
+(reload) → daemon re-reads pauses on reload and applies them like the API op (drain/unload, lane filterByPaused, 503,
+resumeAt sweeper). unpause = delete row + reload → keepWarm/persistent re-warm.
+- ◐ implement + tests (agent). ◻ audit. ◻ deploy + live test on a small model (not Swift).
+**next:** implement. **risks:** reload-time pause must drain, not cut; races with API pauses; lazy expiry on read.
+**blocking decisions:** none. **optional extensions:** `corrallm pause --list`.
+
 ### ◐ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
 Owner 11-27: set up, flip to it for benchmarking; during a flip live traffic FALLS TO Kintsugi (lane member behind Swift);
 KV q8_0; arms = Swift + Kintsugi only. Facts: HF CaryPalmer/Kintsugi-27B, Kintsugi-27B-12G.gguf 10,546,687,168 B; engine =
@@ -409,7 +419,7 @@ Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB
   c589824 OOM on first decode. ~44.8 KiB/tok incl. compute delta. 139k + 3 small → 500 to ALL 4 ("failed to find a memory slot"
   in MTP draft ctx, 82,944 tok shared, spec-draft-window 16384). Tool calls ok; features: param delimiter LOSSY, GBNF refused (500).
   Files scratchpad p91/n3/.
-- ◻ N4 Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
+- ⏸ N4 (owner 11-27: keep Swift for throughput unless the gguf runs on OUR llama.cpp fork → port feasibility study) Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
 - ◐ N5 BFCL Swift arm started 11-27 ~13:30 (out ~/bench/bfcl/out-swift-200, log .log): owner 11-27 = 200 subset (50/category, ~/bench/bfcl/subset200_ids.json, random seed 20261127, same ids both arms), THREADS=2, live, key llm-bench (batch); ≈ 6-7 h. ◻ N6 flip, BFCL Kintsugi arm, flip back.
 **next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
 tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
