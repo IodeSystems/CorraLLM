@@ -394,7 +394,9 @@ SSO only); N3 used `disabled: true` → callers got 404 + model left /v1/models.
 (internal/proc/pause.go:106 UsePauseStore). Build: CLI writes model_pause (reason, resumeAt, by) DB-direct → SIGHUP main pid
 (reload) → daemon re-reads pauses on reload and applies them like the API op (drain/unload, lane filterByPaused, 503,
 resumeAt sweeper). unpause = delete row + reload → keepWarm/persistent re-warm.
-- ◐ implement + tests (agent). ◻ audit. ◻ deploy + live test on a small model (not Swift).
+- ✅ a1abdaf (SyncPauses on SIGHUP, pause.go:554, main.go:1462) + 1669258 (cmd/corrallm/pausecmd.go) + 1755796 (audit fixes: API pause
+  fails if row not persisted; pauseOps mutex serializes pause/unpause/sweeper/sync; DeleteStalePause conditional). Paused = 429
+  type paused + Retry-After, /v1/models state paused, lane falls through. ◐ deploy + live test on a small model (not Swift).
 **next:** implement. **risks:** reload-time pause must drain, not cut; races with API pauses; lazy expiry on read.
 **blocking decisions:** none. **optional extensions:** `corrallm pause --list`.
 
