@@ -84,7 +84,8 @@ func newRoot() *cobra.Command {
 		// unaffected.
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) { warnIfStaleFor(cmd.Name()) },
 	}
-	root.AddCommand(newSpendCmd(), newCacheCmd(), newServeCmd(), newAgentCmd(), newConfigCmd(), newDumpGraphQLCmd(), newVersionCmd(), newIntrospectCmd(), newValidateCmd(), newFeaturesCmd(), newServiceCmd(), newToolsCmd(), newAuthCmd(), newRequestCmd(), newKeysCmd(), newBackendCmd())
+	pauseCmd, unpauseCmd := newPauseCmds()
+	root.AddCommand(newSpendCmd(), newCacheCmd(), newServeCmd(), newAgentCmd(), newConfigCmd(), newDumpGraphQLCmd(), newVersionCmd(), newIntrospectCmd(), newValidateCmd(), newFeaturesCmd(), newServiceCmd(), newToolsCmd(), newAuthCmd(), newRequestCmd(), newKeysCmd(), newBackendCmd(), pauseCmd, unpauseCmd)
 	return root
 }
 
@@ -1450,10 +1451,15 @@ func watchReload(ctx context.Context, src *configdb.Source, st *store.Store, mgr
 			cfg, err := src.Load(ctx)
 			if err != nil {
 				slog.Error("config reload REJECTED; keeping the running config", "err", err)
+				// Pauses do not depend on the config; apply them anyway.
+				mgr.SyncPauses(ctx)
 				runBackendRestarts(ctx, st, mgr, err)
 				continue
 			}
 			applyConfig(cfg, st, mgr, sc, px, h)
+			// `corrallm pause|unpause` writes model_pause and reloads; apply
+			// what it wrote (after the config, so repin sees the new one).
+			mgr.SyncPauses(ctx)
 			slog.Info("config reloaded", "from", "database",
 				"servers", len(cfg.Servers), "models", len(cfg.Models),
 				"lanes", len(cfg.Lanes), "groups", len(cfg.PriorityGroups))
