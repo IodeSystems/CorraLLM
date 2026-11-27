@@ -191,7 +191,7 @@ func unpauseViaDB(out io.Writer, cfg *config.Config, st *store.Store, model stri
 		was = was || r.Target == key
 	}
 	if !was {
-		_, _ = fmt.Fprintf(out, "%s was not paused\n", key)
+		_, _ = fmt.Fprintf(out, "no stored pause for %s (nothing to lift)\n", key)
 		return nil
 	}
 	if err := st.DeletePause(key); err != nil {

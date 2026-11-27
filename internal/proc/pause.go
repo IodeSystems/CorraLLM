@@ -93,6 +93,10 @@ type PauseStore interface {
 	LoadPauses() ([]PersistedPause, error)
 	SavePause(target, reason string, atMS, resumeAtMS int64) error
 	DeletePause(target string) error
+	// DeleteStalePause removes the row only if it is still the one with this
+	// at/resume_at, so cleaning up an expired pause cannot delete a fresh row
+	// written by `corrallm pause` in the meantime.
+	DeleteStalePause(target string, atMS, resumeAtMS int64) error
 }
 
 // UsePauseStore attaches durable storage and restores any live pauses.
@@ -119,14 +123,14 @@ func (m *Manager) UsePauseStore(s PauseStore) {
 	if m.paused == nil {
 		m.paused = map[string]Pause{}
 	}
-	var stale []string
+	var stale []PersistedPause
 	for _, r := range rows {
 		p := Pause{Key: r.Target, Reason: r.Reason, At: time.UnixMilli(r.AtMS)}
 		if r.ResumeAtMS > 0 {
 			p.ResumeAt = time.UnixMilli(r.ResumeAtMS)
 		}
 		if p.Expired(now) {
-			stale = append(stale, r.Target)
+			stale = append(stale, r)
 			continue
 		}
 		m.paused[r.Target] = p
@@ -134,9 +138,9 @@ func (m *Manager) UsePauseStore(s PauseStore) {
 	restored := len(m.paused)
 	m.mu.Unlock()
 
-	for _, key := range stale {
-		if err := s.DeletePause(key); err != nil {
-			slog.Warn("pause: dropping expired pause failed", "target", key, "err", err)
+	for _, r := range stale {
+		if err := s.DeleteStalePause(r.Target, r.AtMS, r.ResumeAtMS); err != nil {
+			slog.Warn("pause: dropping expired pause failed", "target", r.Target, "err", err)
 		}
 	}
 	if restored > 0 {
@@ -171,29 +175,35 @@ func pauseError(name string, p Pause) *CapacityError {
 // it expired. Caller holds m.mu. The bool reports whether a store delete is
 // owed (done by the caller after unlocking — that is a database write, not a
 // map edit).
-func (m *Manager) lookupPause(key string, now time.Time) (Pause, bool, bool) {
+func (m *Manager) lookupPause(key string, now time.Time) (live Pause, ok bool, expired Pause, owed bool) {
 	p, ok := m.paused[key]
 	if !ok {
-		return Pause{}, false, false
+		return Pause{}, false, Pause{}, false
 	}
 	if p.Expired(now) {
 		delete(m.paused, key)
-		return Pause{}, false, true
+		return Pause{}, false, p, true
 	}
-	return p, true, false
+	return p, true, Pause{}, false
 }
 
-// dropPersisted removes a pause row, logging rather than propagating: the
-// in-memory state is already correct and the row is a durability detail.
-func (m *Manager) dropPersisted(key string) {
+// dropPersisted removes the row of an EXPIRED pause, logging rather than
+// propagating: the in-memory state is already correct and the row is a
+// durability detail. It deletes only a row that still carries this pause's
+// at/resume_at, so a fresh row written since (by `corrallm pause`) survives.
+func (m *Manager) dropPersisted(p Pause) {
 	m.mu.Lock()
 	s := m.pauseStore
 	m.mu.Unlock()
 	if s == nil {
 		return
 	}
-	if err := s.DeletePause(key); err != nil {
-		slog.Warn("pause: delete failed", "target", key, "err", err)
+	var resumeMS int64
+	if !p.ResumeAt.IsZero() {
+		resumeMS = p.ResumeAt.UnixMilli()
+	}
+	if err := s.DeleteStalePause(p.Key, p.At.UnixMilli(), resumeMS); err != nil {
+		slog.Warn("pause: delete failed", "target", p.Key, "err", err)
 	}
 }
 
@@ -201,10 +211,10 @@ func (m *Manager) dropPersisted(key string) {
 // retired here, which is what makes a resume time take effect without a timer.
 func (m *Manager) pauseByKey(key string) (Pause, bool) {
 	m.mu.Lock()
-	p, ok, owed := m.lookupPause(key, time.Now())
+	p, ok, gone, owed := m.lookupPause(key, time.Now())
 	m.mu.Unlock()
 	if owed {
-		m.dropPersisted(key)
+		m.dropPersisted(gone)
 	}
 	return p, ok
 }
@@ -232,18 +242,18 @@ func (m *Manager) Pauses() []Pause {
 	now := time.Now()
 	m.mu.Lock()
 	out := make([]Pause, 0, len(m.paused))
-	var owed []string
+	var owed []Pause
 	for key, p := range m.paused {
 		if p.Expired(now) {
 			delete(m.paused, key)
-			owed = append(owed, key)
+			owed = append(owed, p)
 			continue
 		}
 		out = append(out, p)
 	}
 	m.mu.Unlock()
-	for _, key := range owed {
-		m.dropPersisted(key)
+	for _, p := range owed {
+		m.dropPersisted(p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
@@ -318,26 +328,34 @@ func (m *Manager) pauseKey(key, reason string, resumeAt time.Time) (PauseResult,
 		return PauseResult{}, fmt.Errorf("resume time %s is not in the future", resumeAt.Format(time.RFC3339))
 	}
 
+	// One pause operation at a time, so SyncPauses (which reads the rows) never
+	// interleaves with the row-then-memory update below.
+	m.pauseOps.Lock()
+	defer m.pauseOps.Unlock()
+
 	p := Pause{Key: key, Reason: reason, At: now, ResumeAt: resumeAt}
 	m.mu.Lock()
-	if m.paused == nil {
-		m.paused = map[string]Pause{}
-	}
-	m.paused[key] = p
 	s := m.pauseStore
 	m.mu.Unlock()
 
+	// ROW FIRST, and a failed write fails the pause. A pause that exists only
+	// in memory would be lifted by the next reload (SyncPauses treats "no row"
+	// as "unpaused") and lost on restart, so it must not exist.
 	if s != nil {
 		var resumeMS int64
 		if !resumeAt.IsZero() {
 			resumeMS = resumeAt.UnixMilli()
 		}
 		if err := s.SavePause(key, reason, now.UnixMilli(), resumeMS); err != nil {
-			// The pause is already in effect in memory; a failed write costs
-			// durability across a restart, not correctness now.
-			slog.Warn("pause: persist failed", "target", key, "err", err)
+			return PauseResult{}, fmt.Errorf("pause not applied: could not persist it: %w", err)
 		}
 	}
+	m.mu.Lock()
+	if m.paused == nil {
+		m.paused = map[string]Pause{}
+	}
+	m.paused[key] = p
+	m.mu.Unlock()
 
 	res := PauseResult{Target: key, Affected: m.ServedBy(key)}
 	slog.Info("pause: paused", "target", key, "models", res.Affected, "reason", reason, "until", resumeAt)
@@ -386,7 +404,7 @@ func (m *Manager) UnpauseModel(ctx context.Context, model string) (bool, error) 
 	if _, ok := cfg.Models[model]; !ok {
 		return false, fmt.Errorf("unknown model %q", model)
 	}
-	return m.unpauseKey(ctx, m.procKey(model)), nil
+	return m.unpauseKey(ctx, m.procKey(model))
 }
 
 // UnpauseExtension returns an extension to service, addressed by its own name.
@@ -398,24 +416,35 @@ func (m *Manager) UnpauseExtension(ctx context.Context, ext string) (bool, error
 	if _, ok := cfg.Extensions[ext]; !ok {
 		return false, fmt.Errorf("unknown extension %q", ext)
 	}
-	return m.unpauseKey(ctx, extPrefix+ext), nil
+	return m.unpauseKey(ctx, extPrefix+ext)
 }
 
 // unpauseKey clears a pause and re-warms the process if it is pinned, since
 // nothing else will ever ask for a pinned process by name — Preload is the only
 // thing that loads one, and it already ran at boot.
-func (m *Manager) unpauseKey(ctx context.Context, key string) bool {
+func (m *Manager) unpauseKey(ctx context.Context, key string) (bool, error) {
+	m.pauseOps.Lock()
+	defer m.pauseOps.Unlock()
 	m.mu.Lock()
 	_, was := m.paused[key]
-	delete(m.paused, key)
+	s := m.pauseStore
 	m.mu.Unlock()
 	if !was {
-		return false
+		return false, nil
 	}
-	m.dropPersisted(key)
+	// Row first: if it cannot be removed the pause stays, in memory and on
+	// disk alike, rather than coming back at the next reload or restart.
+	if s != nil {
+		if err := s.DeletePause(key); err != nil {
+			return false, fmt.Errorf("unpause not applied: could not remove the stored pause: %w", err)
+		}
+	}
+	m.mu.Lock()
+	delete(m.paused, key)
+	m.mu.Unlock()
 	slog.Info("pause: resumed", "target", key)
 	m.repin(ctx, key)
-	return true
+	return true, nil
 }
 
 // repin re-warms a pinned process whose pause just lifted. Best-effort and
@@ -519,20 +548,22 @@ func (m *Manager) StartPauseSweeper(ctx context.Context) {
 // sweepPauses expires timed pauses that have come due and re-warms any pinned
 // processes among them.
 func (m *Manager) sweepPauses(ctx context.Context) {
+	m.pauseOps.Lock()
+	defer m.pauseOps.Unlock()
 	now := time.Now()
 	m.mu.Lock()
-	var due []string
+	var due []Pause
 	for key, p := range m.paused {
 		if p.Expired(now) {
 			delete(m.paused, key)
-			due = append(due, key)
+			due = append(due, p)
 		}
 	}
 	m.mu.Unlock()
-	for _, key := range due {
-		m.dropPersisted(key)
-		slog.Info("pause: expired, resumed", "target", key)
-		m.repin(ctx, key)
+	for _, p := range due {
+		m.dropPersisted(p)
+		slog.Info("pause: expired, resumed", "target", p.Key)
+		m.repin(ctx, p.Key)
 	}
 }
 
@@ -548,10 +579,14 @@ func (m *Manager) sweepPauses(ctx context.Context) {
 //     unpauseKey does. The row is already gone, so nothing is deleted.
 //   - A row already past its resume time is deleted, not applied.
 //
-// A pause set in memory AFTER the rows were read is kept: PauseModel updates
-// memory before the store, so a sync that raced it would otherwise lift a
-// pause the operator had just made.
+// It holds pauseOps, as every pause operation does, and those write the row
+// before memory, so a pause cannot exist without its row (a failed write fails
+// the pause). "No row" therefore means "not paused".
 func (m *Manager) SyncPauses(ctx context.Context) {
+	// Serialized with every other pause operation, which each write the row
+	// before memory, so "no row" reliably means "not paused".
+	m.pauseOps.Lock()
+	defer m.pauseOps.Unlock()
 	m.mu.Lock()
 	s := m.pauseStore
 	m.mu.Unlock()
@@ -565,14 +600,14 @@ func (m *Manager) SyncPauses(ctx context.Context) {
 		return
 	}
 	want := make(map[string]Pause, len(rows))
-	var stale []string
+	var stale []Pause
 	for _, r := range rows {
 		p := Pause{Key: r.Target, Reason: r.Reason, At: time.UnixMilli(r.AtMS)}
 		if r.ResumeAtMS > 0 {
 			p.ResumeAt = time.UnixMilli(r.ResumeAtMS)
 		}
 		if p.Expired(readAt) {
-			stale = append(stale, r.Target)
+			stale = append(stale, p)
 			continue
 		}
 		want[r.Target] = p
@@ -590,8 +625,8 @@ func (m *Manager) SyncPauses(ctx context.Context) {
 			added = append(added, key)
 		}
 	}
-	for key, p := range m.paused {
-		if _, ok := want[key]; !ok && p.At.Before(readAt) {
+	for key := range m.paused {
+		if _, ok := want[key]; !ok {
 			delete(m.paused, key)
 			lifted = append(lifted, key)
 		}
@@ -600,8 +635,8 @@ func (m *Manager) SyncPauses(ctx context.Context) {
 	sort.Strings(added)
 	sort.Strings(lifted)
 
-	for _, key := range stale {
-		m.dropPersisted(key)
+	for _, p := range stale {
+		m.dropPersisted(p)
 	}
 	for _, key := range added {
 		p := want[key]

@@ -2262,6 +2262,14 @@ func (s *Store) DeletePause(target string) error {
 	return err
 }
 
+// DeleteStalePause clears a pause only if the row is still the one with this
+// at and resume_at, so retiring an expired pause cannot remove a fresh row
+// written since.
+func (s *Store) DeleteStalePause(target string, atMS, resumeAtMS int64) error {
+	_, err := s.db.Exec(`DELETE FROM model_pause WHERE target = ? AND at = ? AND resume_at = ?`, target, atMS, resumeAtMS)
+	return err
+}
+
 // LoadPauses returns every persisted pause, for restoring them at boot BEFORE
 // preload — otherwise a paused pinned model warms itself back up on restart.
 // Expiry is the caller's job: the manager owns the clock and drops rows whose

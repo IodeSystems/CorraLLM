@@ -574,6 +574,10 @@ func (p pauseStore) SavePause(target, reason string, atMS, resumeAtMS int64) err
 
 func (p pauseStore) DeletePause(target string) error { return p.st.DeletePause(target) }
 
+func (p pauseStore) DeleteStalePause(target string, atMS, resumeAtMS int64) error {
+	return p.st.DeleteStalePause(target, atMS, resumeAtMS)
+}
+
 func (p pauseStore) LoadPauses() ([]proc.PersistedPause, error) {
 	rows, err := p.st.LoadPauses()
 	if err != nil {

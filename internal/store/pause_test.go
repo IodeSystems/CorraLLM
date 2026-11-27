@@ -112,3 +112,26 @@ func TestDropStaleModelPause(t *testing.T) {
 		t.Errorf("reopen dropped a live pause: (%+v, %v)", rows, err)
 	}
 }
+
+func TestDeleteStalePauseSparesFreshRow(t *testing.T) {
+	st, err := Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.SavePause("m", "r", 5000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteStalePause("m", 1000, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := st.LoadPauses(); len(rows) != 1 {
+		t.Fatalf("fresh row deleted: %+v", rows)
+	}
+	if err := st.DeleteStalePause("m", 5000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := st.LoadPauses(); len(rows) != 0 {
+		t.Fatalf("matching row kept: %+v", rows)
+	}
+}

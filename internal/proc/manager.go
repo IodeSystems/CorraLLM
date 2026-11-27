@@ -279,6 +279,10 @@ type Manager struct {
 	// still comes back); see pause.go. Guarded by mu.
 	paused     map[string]Pause
 	pauseStore PauseStore // durable pauses (nil = memory-only)
+	// pauseOps serializes whole pause operations (pause, unpause, sweep,
+	// SyncPauses). Lock order: pauseOps before mu; nothing takes pauseOps
+	// while holding mu, and request paths never take it.
+	pauseOps sync.Mutex
 
 	// refreshHold names why a model must not be refreshed now; see
 	// SetRefreshHold. Guarded by mu.

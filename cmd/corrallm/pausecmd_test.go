@@ -88,7 +88,7 @@ func TestPauseUnpauseViaDB(t *testing.T) {
 	}
 	before := reloads
 	out.Reset()
-	if err := unpauseViaDB(&out, cfg, st, "m1", reload); err != nil || !strings.Contains(out.String(), "was not paused") || reloads != before {
+	if err := unpauseViaDB(&out, cfg, st, "m1", reload); err != nil || !strings.Contains(out.String(), "no stored pause") || reloads != before {
 		t.Errorf("unpause of unpaused: %q %v", out.String(), err)
 	}
 	if err := unpauseViaDB(&out, cfg, st, "nope", reload); err == nil {

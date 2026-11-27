@@ -21,6 +21,9 @@ type memPauseStore struct {
 	rows  map[string]PersistedPause
 	loads int
 	fail  error
+	// saveErr fails SavePause; saveGate, if set, blocks it until closed.
+	saveErr  error
+	saveGate chan struct{}
 }
 
 func newMemPauseStore(seed ...PersistedPause) *memPauseStore {
@@ -46,6 +49,12 @@ func (s *memPauseStore) LoadPauses() ([]PersistedPause, error) {
 }
 
 func (s *memPauseStore) SavePause(target, reason string, atMS, resumeAtMS int64) error {
+	if s.saveGate != nil {
+		<-s.saveGate
+	}
+	if s.saveErr != nil {
+		return s.saveErr
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rows[target] = PersistedPause{Target: target, Reason: reason, AtMS: atMS, ResumeAtMS: resumeAtMS}
@@ -56,6 +65,15 @@ func (s *memPauseStore) DeletePause(target string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.rows, target)
+	return nil
+}
+
+func (s *memPauseStore) DeleteStalePause(target string, atMS, resumeAtMS int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.rows[target]; ok && r.AtMS == atMS && r.ResumeAtMS == resumeAtMS {
+		delete(s.rows, target)
+	}
 	return nil
 }
 
@@ -685,25 +703,121 @@ func TestSyncPausesIdleUnloadsAndUnpauseRewarms(t *testing.T) {
 	t.Errorf("pinned model not re-warmed: %+v", mgr.Snapshot().Models)
 }
 
-// Sync never lifts a pause made in memory after it read the rows, and drops a
-// row that already expired instead of applying it.
-func TestSyncPausesKeepsNewerAndDropsExpired(t *testing.T) {
+// A row already past its resume time is dropped by sync, not applied.
+func TestSyncPausesDropsExpired(t *testing.T) {
 	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
-	st := newMemPauseStore(PersistedPause{Target: "B", Reason: "old", AtMS: 1, ResumeAtMS: 2})
+	st := newMemPauseStore()
 	mgr := NewManager(cfg)
 	mgr.UsePauseStore(st)
-	st.rows["B"] = PersistedPause{Target: "B", Reason: "old", AtMS: 1, ResumeAtMS: 2}
 	defer mgr.Shutdown()
-
-	// Memory-only pause stamped in the future relative to the read.
-	mgr.mu.Lock()
-	mgr.paused["A"] = Pause{Key: "A", At: time.Now().Add(time.Minute)}
-	mgr.mu.Unlock()
+	st.rows["B"] = PersistedPause{Target: "B", Reason: "old", AtMS: 1, ResumeAtMS: 2}
 	mgr.SyncPauses(context.Background())
-	if !mgr.IsPaused("A") {
-		t.Error("sync lifted a pause newer than its read")
-	}
 	if mgr.IsPaused("B") || st.has("B") {
 		t.Error("expired row was applied or kept")
+	}
+}
+
+// A pause that cannot be persisted must not exist: the API op errors and
+// nothing is paused (a memory-only pause would be lifted by the next reload).
+func TestPauseFailsWhenPersistFails(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore()
+	st.saveErr = errors.New("disk full")
+	mgr := NewManager(cfg)
+	mgr.healthTimeout = 5 * time.Second
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+	ctx := context.Background()
+	if _, err := mgr.LoadModel(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.PauseModel("A", "x", time.Time{}); err == nil {
+		t.Fatal("pause succeeded without a stored row")
+	}
+	if mgr.IsPaused("A") || len(mgr.Snapshot().Models) != 1 {
+		t.Error("a failed pause changed state")
+	}
+}
+
+// Unpause removes the row first; if that fails the pause stays.
+func TestUnpauseKeepsPauseWhenDeleteFails(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore()
+	mgr := NewManager(cfg)
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+	if _, err := mgr.PauseModel("A", "x", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	failing := &failDeleteStore{memPauseStore: st}
+	mgr.mu.Lock()
+	mgr.pauseStore = failing
+	mgr.mu.Unlock()
+	if _, err := mgr.UnpauseModel(context.Background(), "A"); err == nil {
+		t.Fatal("unpause succeeded without removing the row")
+	}
+	if !mgr.IsPaused("A") {
+		t.Error("pause lifted despite the failed delete")
+	}
+}
+
+type failDeleteStore struct{ *memPauseStore }
+
+func (failDeleteStore) DeletePause(string) error { return errors.New("locked") }
+
+// SyncPauses waits for a pause operation in progress instead of reading the
+// rows between its row write and its memory update (which would lift it).
+func TestSyncPausesSerializesWithPause(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore()
+	st.saveGate = make(chan struct{})
+	mgr := NewManager(cfg)
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+
+	paused := make(chan struct{})
+	go func() {
+		_, _ = mgr.PauseModel("A", "x", time.Time{})
+		close(paused)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if mgr.pauseOps.TryLock() {
+			mgr.pauseOps.Unlock()
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		break
+	}
+	synced := make(chan struct{})
+	go func() { mgr.SyncPauses(context.Background()); close(synced) }()
+	select {
+	case <-synced:
+		t.Fatal("sync ran during a pause operation")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(st.saveGate)
+	<-paused
+	<-synced
+	if !mgr.IsPaused("A") || !st.has("A") {
+		t.Error("the pause was lost to the concurrent sync")
+	}
+}
+
+// Retiring an expired pause deletes only that row, not a fresh one written for
+// the same model since.
+func TestExpiredCleanupSparesFreshRow(t *testing.T) {
+	cfg := resConfig(t, "10", "6", listenTCP(t), listenTCP(t))
+	st := newMemPauseStore(PersistedPause{Target: "A", Reason: "fresh", AtMS: 5000, ResumeAtMS: 0})
+	mgr := NewManager(cfg)
+	mgr.UsePauseStore(st)
+	defer mgr.Shutdown()
+	mgr.dropPersisted(Pause{Key: "A", At: time.UnixMilli(1000), ResumeAt: time.UnixMilli(2000)})
+	if !st.has("A") {
+		t.Fatal("cleanup of an old pause deleted the fresh row")
+	}
+	mgr.dropPersisted(Pause{Key: "A", At: time.UnixMilli(5000)})
+	if st.has("A") {
+		t.Error("cleanup did not delete the matching row")
 	}
 }
