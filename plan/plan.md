@@ -388,6 +388,22 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✅ P90 agentkit v0.43 port — live 11-26 v0.3.0-166-g88afb73; see done.md.
 
+### ◐ P91 — Kintsugi-27B (2.47-bpw EXL3-trellis GGUF, fork engine) vs Swift on BFCL v3 multi-turn — 2026-11-27
+Owner 11-27: set up, flip to it for benchmarking; during a flip live traffic FALLS TO Kintsugi (lane member behind Swift);
+KV q8_0; arms = Swift + Kintsugi only. Facts: HF CaryPalmer/Kintsugi-27B, Kintsugi-27B-12G.gguf 10,546,687,168 B; engine =
+PrismML llama.cpp fork, release src tarball 7d9bb6296 (v1.1.7), github.com/professorpalmer/Kintsugi-27B engine/README.md;
+own template templates/kintsugi.jinja; documented -np 1 only. BFCL: their benchmarks/bfcl/bfcl_run.py, gorilla 6ea5797,
+800 entries, temp 0.001, seeded, effort medium, thinking budget 20480. Published 505 vs 461 /800 (mixed setups). 3080: no fit.
+Estimate (not measured): 5090 KV room ≈ 20 GB → ≈ 590k tok at q8_0 (34 KiB/tok, Swift's) → 4 × 147k.
+- ◐ N1 fork tool `kintsugi` (no auto-rebuild) + model files (gguf, base Qwen3.8 mmproj) — agent.
+- ◐ N2 BFCL harness venv + 5-entry smoke on Swift (live, no downtime) — agent.
+- ◻ N3 pause window (not near 06:00): load test --parallel 1/2/4 --kv-unified q8_0, VRAM, `corrallm features`.
+- ◻ N4 Kintsugi as paused 2nd member of `chat` (+ claude-* ?) lane; verify a paused member is never chosen while Swift is up.
+- ◻ N5 BFCL full: Swift arm live, low priority. ◻ N6 flip, BFCL Kintsugi arm, flip back.
+**next:** N1 + N2. **risks:** fork may not do multi-slot (→ 1-slot fallback model hurts clients during flip); fork build flags;
+tool-call parser/template differences; Swift-arm BFCL load on live traffic. **blocking decisions:** none open.
+**optional extensions:** KLD of Kintsugi vs BF16; q4_0 KV arm.
+
 ### ◐ P89 — KV admission: miss data, better estimates, Swift per-request cap 86k → 100k — 2026-11-26
 Owner 11-26: "200k per stream with admission?" → 100k instead (2 × 100k fits the 229,376 pool); "use size + max output, collect
 better data about our misses"; "finish this out now, use subagents". Today: kvAsk (internal/proxy/kvpool.go:28) = max(body/bytesPerToken,
