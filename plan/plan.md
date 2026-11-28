@@ -394,7 +394,11 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
 Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behind this is in this session's answer, summarized here:
-- ◐ **p8 drop:** with `LLAMA_PAR_SAMPLING=0` the A/B gave 194.4 vs 195.7 tok/s, and `-bs` is live. Branch off `iode/master-2026-11-24` without p8a/p8b, check dependencies, test on the 3080. Deploy together with p12 in one build and one restart (assumption: the owner did not ask for a separate restart).
+- ◐ **p8 drop, branch ready 11-28:** `iode/master-2026-11-28-nop8` 601156669 = c4cb1b718 − p8a/p8b + p12 + README update. Clean rebase.
+  - **Tests (3080, FA_ALL_QUANTS=OFF):** same 66 pass / 6 fail as base. One of the 6, `test_n_probs_post_backend_sampling`, also fails on base: top_probs order differs between near-tied probabilities (0.0687 vs 0.0685) with -bs; the sampled token matches.
+  - **Config:** remove `export LLAMA_PAR_SAMPLING=1` (exported config line 647) in the same deploy.
+  - **next:** p12 5090 window (load3.py), then build this branch with the recipe and deploy: one build, one restart.
+- (original item text) with `LLAMA_PAR_SAMPLING=0` the A/B gave 194.4 vs 195.7 tok/s, and `-bs` is live. Branch off `iode/master-2026-11-24` without p8a/p8b, check dependencies, test on the 3080. Deploy together with p12 in one build and one restart (assumption: the owner did not ask for a separate restart).
 - ✅ **1, prefill (analysis 11-28):**
   - **Prefill share:** 27.6% of wall time since `-bs`, at 1,980 tok/s. 83% of prompt tokens are cached.
   - **ubatch: unlikely to help.**
