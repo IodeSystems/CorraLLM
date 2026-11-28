@@ -454,6 +454,15 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 2. Find the 8.2% CPU stretch. Needs a CPU-sampled nsys run (owner sets `kernel.perf_event_paranoid=1`).
 3. Draft-step CPU, ~1 ms × 4 per cycle.
 
+**fix 1, p12 coalesce (11-28), tested on the 3080 only:**
+- **Root cause:** upstream batched copy (`batch-copy.cu`) does `cudaHostRegister` on the host span. That fails with `cudaErrorInvalidValue` inside the p3 `cudaMallocHost` pool, so every pinned restore/save fell back to one `cudaMemcpyAsync` per range.
+- **Fix:** merge adjacent host ranges, then for each run do one DMA into a persistent device staging buffer (16 MiB, `GGML_CUDA_BATCH_COPY_STAGING_MB`, 0 = off) and a scatter/gather kernel.
+- **Correctness:** state bytes and greedy outputs are identical to the unpatched build. Pytest: same 66 pass / 6 fail as before.
+- **3080 result:** copy calls 828–6,336 → 49. Time cut 10–45%; the x4 link limits how much.
+- **Files:** patch at scratchpad `p12/p12-coalesce-state-copies.patch`, branch `iode/p12-coalesce-state-copies` 98251d38c (worktree `p12/wt`). NOT in `patches/`.
+- **risks:** 17 MiB of permanent VRAM not counted in the fit (the 5090 has ~466 MiB free); a per-device mutex.
+- **next:** measure on the 5090 in a pause window, then owner decides whether it goes into `patches/`.
+
 **fix 2, read-only analysis (11-28) of A.sqlite plus the code:** idle is 9.9 ms of a 45.6 ms cycle.
 - **Gap (b), catch-up → draft 1:** idle 3.95 ms. ~1.8 ms of it is target CPU sampling over the 248k vocab, 20 positions per cycle at ~130–150 µs each (`sampling.cpp:134`, `:744`). ~1.1 ms is unattributed pure CPU (`server-context.cpp:5088`→`:5127`).
 - **Draft chain:** serial, because `speculative.cpp:2194` samples on the CPU and round-trips the hidden row through host memory.
