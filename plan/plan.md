@@ -421,7 +421,17 @@ Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behi
   - **Fragmentation evictions:** 6 of 17, ~2% ceiling.
   - **Load generator fixed:** `load3.py` primes the conversations first (0 hits before, because requests took 80–140 s and each 110 s window had only turn 1).
   - **Window-3 arms:** `prof/window3-arms.md`.
-- ◐ **2, per-decode CPU prep:** ~38% of main-thread samples. Is #30685 (async input copies) in the base? Attention mask on the GPU or built incrementally?
+- ◐ **2, per-decode CPU prep (analysis 11-28; numbers from the 3080 with Qwen3.5-2B under box load 30–60, not Swift):**
+  - **#30685 (async input copies):** NOT in base. Cherry-picks clean → branch `iode/prep-async-input` 6026962ca. Syncs before the first launch drop 17 → 1. Estimated ~1% of the cycle.
+  - **Attention mask:** `fused_kv_rows` is on, so the mask is [rows, tokens, slots], F16 (~2 MB target). It is rebuilt on the CPU every decode. Production sample ~0.46 ms per decode. Upstream has nothing newer. A fast-path prototype (`prep/wip-mask-fastpath+timing.patch`, uncommitted, byte-identical masks) was within noise.
+  - **12 launches:** CUDA graph chunking at 512 nodes, not splits. Changing it: no gain.
+  - **The 21% launch samples:** probably the direct runs after recaptures (untested).
+  - **Ranking:**
+    1. cache or parallelize mask/rows: 1.5–2.7 ms per cycle, unproven, high effort
+    2. find the ~5% recapture trigger: unmeasured
+    3. #30685: 0.3–0.6 ms
+    4. batch the input copies: ~0.45 ms
+  - **Upstream since base:** #30139 (recurrent states read in place) is NOT in base → candidate for the next rebase. #31669 IS in base (verified; the agent said it was not).
 - ◐ **3, serial MTP draft chain (analysis 11-28):**
   - **Draft sampling** is already on the GPU (top-k 10, common.h:362). The CPU still samples among those 10 because probabilistic mode needs `result_q` → one sync per step.
   - **Hidden-row host round trip:** only ~46 µs GPU / ~0.1 ms CPU per cycle → not worth fixing.
