@@ -410,7 +410,9 @@ Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behi
 
     Optional: `LLAMA_PREFIX_CKPT_BOUNDARIES` (off), at ~167 MiB per checkpoint.
 
-    Recoverable counting only the prefix: < 2.5% of wall time. **But** a dynamic system prompt at token ~760 could waste whole conversations → agent checking which client and what content (scratchpad `jj/`).
+    Recoverable counting only the prefix: < 2.5% of wall time.
+  - **The token ~760 divergence = raglit's `life-raglit` cataloguing job.** A live tag-count block (`raglit/identity.go` `tagContextBlock` ~616, spliced at 503/595) sits before the file text, and every request carries a different file, so it costs ~141k tokens / ~0.35 s per event. Client fix optional, no gain. The other ~120 events at 512–1023 were not checked.
+  - → No big lever in full-reprocessing. Prefill is mostly genuinely new content.
   - **Superseded lead, kept for history:** "forced full re-processing" = 514 requests, 4.75M tokens, ~40% of processed tokens (rough parse). Possibly upstream #32771 (stale slot tokens after a stop inside an accepted draft → hybrid full reprocess). Investigate.
   - **Fragmentation evictions:** 6 of 17, ~2% ceiling.
   - **Load generator fixed:** `load3.py` primes the conversations first (0 hits before, because requests took 80–140 s and each 110 s window had only turn 1).
