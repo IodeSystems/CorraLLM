@@ -392,6 +392,15 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
+### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
+Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behind this is in this session's answer, summarized here:
+- ◐ **p8 drop:** with `LLAMA_PAR_SAMPLING=0` the A/B gave 194.4 vs 195.7 tok/s, and `-bs` is live. Branch off `iode/master-2026-11-24` without p8a/p8b, check dependencies, test on the 3080. Deploy together with p12 in one build and one restart (assumption: the owner did not ask for a separate restart).
+- ◐ **1, prefill:** prefill is ~29% of wall time, at ~2.3k tok/s uncached. Candidates: `--ubatch-size` 1024/2048 (VRAM fit?) and the cache-hit rate.
+- ◐ **2, per-decode CPU prep:** ~38% of main-thread samples. Is #30685 (async input copies) in the base? Attention mask on the GPU or built incrementally?
+- ◐ **3, serial MTP draft chain:** ~9% idle. Does #31750 (KV-only MTP catch-up graphs) fit our stack (p11)?
+
+**risks:** parallel builds load the box (load 75 on 11-28) → nice -n 19, -j4. **blocking decisions:** none yet.
+
 ### ◐ P93 — Host prompt-cache restore speed (Swift, 5090) — 2026-11-27
 Owner asked whether CPU SIMD, Resizable BAR or compression could speed up restores from `--cache-ram`. Measured from the production journal: 3 h, 1,956 restores, read-only.
 
