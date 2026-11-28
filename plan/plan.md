@@ -395,7 +395,16 @@ still open. Items parked on hardware rather than on a decision are in §9.
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
 Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behind this is in this session's answer, summarized here:
 - ◐ **p8 drop:** with `LLAMA_PAR_SAMPLING=0` the A/B gave 194.4 vs 195.7 tok/s, and `-bs` is live. Branch off `iode/master-2026-11-24` without p8a/p8b, check dependencies, test on the 3080. Deploy together with p12 in one build and one restart (assumption: the owner did not ask for a separate restart).
-- ◐ **1, prefill:** prefill is ~29% of wall time, at ~2.3k tok/s uncached. Candidates: `--ubatch-size` 1024/2048 (VRAM fit?) and the cache-hit rate.
+- ✅ **1, prefill (analysis 11-28):**
+  - **Prefill share:** 27.6% of wall time since `-bs`, at 1,980 tok/s. 83% of prompt tokens are cached.
+  - **ubatch: unlikely to help.**
+    - 3080 2B-hybrid pp8192 measured flat: 12.3k/12.4k/12.2k tok/s at ubatch 512/1024/2048.
+    - Estimated VRAM: 1024 adds +0.45–0.67 GiB (borderline); 2048 adds +1.3–2.0 GiB (no fit).
+    - VRAM trade: `-c 212992` frees 544 MiB.
+  - **NEW lead:** "forced full re-processing" = 514 requests, 4.75M tokens, ~40% of processed tokens (rough parse). Possibly upstream #32771 (stale slot tokens after a stop inside an accepted draft → hybrid full reprocess). Investigate.
+  - **Fragmentation evictions:** 6 of 17, ~2% ceiling.
+  - **Load generator fixed:** `load3.py` primes the conversations first (0 hits before, because requests took 80–140 s and each 110 s window had only turn 1).
+  - **Window-3 arms:** `prof/window3-arms.md`.
 - ◐ **2, per-decode CPU prep:** ~38% of main-thread samples. Is #30685 (async input copies) in the base? Attention mask on the GPU or built incrementally?
 - ◐ **3, serial MTP draft chain:** ~9% idle. Does #31750 (KV-only MTP catch-up graphs) fit our stack (p11)?
 
