@@ -454,8 +454,23 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 2. Find the 8.2% CPU stretch. Needs a CPU-sampled nsys run (owner sets `kernel.perf_event_paranoid=1`).
 3. Draft-step CPU, ~1 ms × 4 per cycle.
 
+**fix 2, read-only analysis (11-28) of A.sqlite plus the code:** idle is 9.9 ms of a 45.6 ms cycle.
+- **Gap (b), catch-up → draft 1:** idle 3.95 ms. ~1.8 ms of it is target CPU sampling over the 248k vocab, 20 positions per cycle at ~130–150 µs each (`sampling.cpp:134`, `:744`). ~1.1 ms is unattributed pure CPU (`server-context.cpp:5088`→`:5127`).
+- **Draft chain:** serial, because `speculative.cpp:2194` samples on the CPU and round-trips the hidden row through host memory.
+- **Per-decode CPU prep:** ~0.7–0.95 ms per decode, 6 decodes per cycle.
+- **Gap (c), target phase:** only 0.24 ms idle. The earlier 5.5% was wrong.
+- **Ruled out:** ngram-mod (6 µs), p11, p7 checkpoints, OS waits.
+
+Next candidate: backend sampling (`-bs`, `arg.cpp:2332`). It is untested with spec verify and may hit the n-outputs-per-seq limit (`llama-context.cpp:2219`).
+
+Cheap confirmations, all without root:
+- par_sampling metrics scrape
+- `-lv 5` / `LLAMA_TRACE=1` timestamps
+- a `-DDEBUG_TIMINGS` build
+- gdb stack sampling of a child process
+
 **blocking decisions (owner):**
-- Which fix to try first.
+- Second pause window, for `-bs` and timing runs on the 5090.
 - Whether to allow perf sampling (needs sudo sysctl).
 
 Pause history: owner OK'd the pause but chose to "wait for eval end". dun's overnight Swift eval started 00:04 PST and needs 8–10 h. dun-2a will message corrallm-72 when it ends.
