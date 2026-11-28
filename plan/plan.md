@@ -419,7 +419,29 @@ Owner asked whether CPU SIMD, Resizable BAR or compression could speed up restor
 - The time-vs-size split comes from a rough fit (r 0.40).
 - Unknown whether a restore stalls the other slots' decode. ~650 restores/h × 0.3 s ≈ 3 min/h if it does.
 
-**blocking decisions:** owner approves a pause window on Swift for the idle test.
+**blocking decisions:** resolved 11-28. Owner OK'd the pause but chose to "wait for eval end". dun's overnight Swift eval started 00:04 PST and needs 8–10 h. dun-2a will message corrallm-72 when it ends.
+**also (owner 11-28):** GPU util looks stuck at ~60% with 4 slots busy. **Live read-only diagnosis, 11-28 00:5x, 304 s window, 3–4 slots busy:**
+- **GPU:** util mean 74% (p10 45%, p90 100%). No clock or power cap.
+- **Throughput:** 9.6 steps/s, about 104 ms per step, 134 tok/s aggregate.
+
+Main-loop time the GPU spends waiting on the CPU:
+- MTP draft chain: ~10%. 4 serial round-trips, each with a CPU sample, at 11.6 ms per step.
+- CPU target sampling and verify: 5–11%, at 5–12 ms per step.
+- Blocking host-cache restore and save: ~5.6%. All slots stall during these.
+- Checkpoints: under 1%, at ~7 ms per pair. Item 1f's 0.55 s matches the host-cache update, not the checkpoints.
+
+The sum is ~21–27%, which matches the GPU idle time.
+
+Unconfirmed:
+- Whether CUDA graphs actually fire during MTP steps. They are compiled in, and llama graph reuse is 88%.
+- The agent's "200 MB logits copy per step". My own arithmetic gives ~12 MB, so I doubt it.
+
+Evidence: scratchpad `util/` (smi.csv, slots.txt, win.log).
+
+nsys on a private copy in the pause window:
+- Count `cudaGraphLaunch` against `cudaLaunchKernel` for the target and draft contexts.
+- Measure the GPU gaps between target, draft and the next target launch.
+- Run A/B tests: `LLAMA_PAR_SAMPLING` off, `--spec-draft-n-max 2/3` (aggregate tok/s at 4 slots), `--cache-ram 0`.
 
 **optional extensions:** a q4 copy of the cached KV, or nvCOMP. Only if bytes turn out to matter; a lossy copy needs a KLD check.
 
