@@ -470,6 +470,25 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 - **par_sampling:** wall per step 5.8 → 0.33 ms; CPU work per step 14.3 → 0.47 ms.
 - **gdb main-thread samples (200):** 46% `cudaStreamSynchronize` wait; 21% kernel launch; 10.5% `copy_input`; 6% `set_input_attn_mask` (CPU-built every decode); 6.5% sampling. The 1.1 ms gap is spread across these, with no single cause.
 
+**window 2 (11-28, 12:21–12:56):**
+- **Load problem:** the load generator got 0 cache hits (cache_n=0, 0 restores) in every arm. So p12 restore was NOT tested on the 5090. Each arm had only ~6–7 requests of ~36k-token prefill, so decode tok/s is noise:
+
+  | Arm | Est. tok/s (sum of concurrent) |
+  |---|---|
+  | A0a | 66 |
+  | BSa | 80 |
+  | A0b | 81 |
+  | BSb | 73 |
+  | P12 | 83 |
+  | P12BS | 75 |
+
+- **`-bs` engaged:** "backend sampler" lines in both BS logs.
+- **Prompt time, consistent in all 3 pairs:** mean prompt_ms 30.5 / 28.7 / 26.9 s without `-bs` vs 19.0 / 18.5 / 18.3 s with it (−35%).
+- **Non-greedy sanity** (T 0.7, 3 prompts × 5 seeds): same lengths, no repetition, no empty answers.
+- **Not settled:** decode tok/s with `-bs`; p12 on the 5090.
+
+**Simpler fix candidate found after window 2:** upstream #32489 (in base 79c69f4b0) already batches set_n through `cudaHostRegister`. p3's shim expects `AlreadyRegistered`, but the driver returns `InvalidValue`, so it falls back to one copy per range. A ~5-line p3 fix may make p12 unnecessary. Test it against p12 on the 3080 first.
+
 **next window (ask dun):**
 - Warm A/B of `-bs`, 2× each, alternating.
 - Check that non-greedy sampling with `-bs` matches.
