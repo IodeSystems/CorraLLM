@@ -487,6 +487,13 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 - **Non-greedy sanity** (T 0.7, 3 prompts × 5 seeds): same lengths, no repetition, no empty answers.
 - **Not settled:** decode tok/s with `-bs`; p12 on the 5090.
 
+**✅ `--backend-sampling` LIVE on Swift 11-28 13:55 PST** (owner "Yes, go!"; Carl chose restart "now" via dun):
+- **Config:** `config load` of `~/.corrallm/config-bs-20261128.yaml`. cmd 6a98c41c00d2 → 5c6fbcb51aa0.
+- **Restart:** drained 28 s (4 in flight, 0 cut), loaded in 4m32s. "backend sampler" lines are in the log.
+- **Rollback:** `corrallm config load ~/.corrallm/config-backup-pre-bs-20261128.yaml --force` + `corrallm backend restart Swift --drain 5m`.
+- **Eval note:** dun's S0/S1 run with -bs from 13:55 on; L5 ran without it.
+- **next:** compare live tok/s by busy slots (model page) before vs after, once ≥24 h of data exists.
+
 **Simpler fix candidate found after window 2:** upstream #32489 (in base 79c69f4b0) already batches set_n through `cudaHostRegister`. p3's shim expects `AlreadyRegistered`, but the driver returns `InvalidValue`, so it falls back to one copy per range. A ~5-line p3 fix may make p12 unnecessary. Test it against p12 on the 3080 first.
 
 **next window (ask dun):**
