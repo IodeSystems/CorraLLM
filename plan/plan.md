@@ -401,7 +401,17 @@ Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behi
     - 3080 2B-hybrid pp8192 measured flat: 12.3k/12.4k/12.2k tok/s at ubatch 512/1024/2048.
     - Estimated VRAM: 1024 adds +0.45–0.67 GiB (borderline); 2048 adds +1.3–2.0 GiB (no fit).
     - VRAM trade: `-c 212992` frees 544 MiB.
-  - **NEW lead:** "forced full re-processing" = 514 requests, 4.75M tokens, ~40% of processed tokens (rough parse). Possibly upstream #32771 (stale slot tokens after a stop inside an accepted draft → hybrid full reprocess). Investigate.
+  - **Full-reprocess classification (11-28, journal 07:14–14:15):** 516 events (12% of requests), 4.79M tokens (40% of processed), 2,499 s of prefill (~9.9% of wall time). Not #32771 (that PR only trims stale tails).
+
+    | Class | Events | Tokens | Divergence |
+    |---|---|---|---|
+    | (a) no prefix > 4096 | 421 | 2.66M | 306 diverge at tok 512–1023 (759 ×84, 758 ×32) |
+    | (b) prefix > 4096, no checkpoint below it | 95 | 2.14M | nearest checkpoint median ~6k above it |
+
+    Optional: `LLAMA_PREFIX_CKPT_BOUNDARIES` (off), at ~167 MiB per checkpoint.
+
+    Recoverable counting only the prefix: < 2.5% of wall time. **But** a dynamic system prompt at token ~760 could waste whole conversations → agent checking which client and what content (scratchpad `jj/`).
+  - **Superseded lead, kept for history:** "forced full re-processing" = 514 requests, 4.75M tokens, ~40% of processed tokens (rough parse). Possibly upstream #32771 (stale slot tokens after a stop inside an accepted draft → hybrid full reprocess). Investigate.
   - **Fragmentation evictions:** 6 of 17, ~2% ceiling.
   - **Load generator fixed:** `load3.py` primes the conversations first (0 hits before, because requests took 80–140 s and each 110 s window had only turn 1).
   - **Window-3 arms:** `prof/window3-arms.md`.
