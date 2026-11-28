@@ -463,6 +463,20 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 - **risks:** 17 MiB of permanent VRAM not counted in the fit (the 5090 has ~466 MiB free); a per-device mutex.
 - **next:** measure on the 5090 in a pause window, then owner decides whether it goes into `patches/`.
 
+**fix 2, 5090 window (11-28, 08:52–09:24, private copy):** backend sampling (`-bs`) works with ngram-mod + draft-mtp.
+- **Limits:** target gets `n_outputs_max_per_seq=5`, draft 1. The `llama-context.cpp:2219` limit never fired.
+- **Quality checks:** greedy outputs identical to the run without `-bs`; MTP acceptance 0.56 on both.
+- **Aggregate tok/s:** 154.6 without `-bs` → 184.9 with it, +19.6%. Single runs, and the A0r run was cold. A0r was also 21% under the 07:xx 195.7, unexplained. → needs a warm, alternating repeat.
+- **par_sampling:** wall per step 5.8 → 0.33 ms; CPU work per step 14.3 → 0.47 ms.
+- **gdb main-thread samples (200):** 46% `cudaStreamSynchronize` wait; 21% kernel launch; 10.5% `copy_input`; 6% `set_input_attn_mask` (CPU-built every decode); 6.5% sampling. The 1.1 ms gap is spread across these, with no single cause.
+
+**next window (ask dun):**
+- Warm A/B of `-bs`, 2× each, alternating.
+- Check that non-greedy sampling with `-bs` matches.
+- p12 on the 5090: restore/save ms and copy count.
+
+**Then the owner decides:** whether `-bs` goes into the Swift launch args, and whether p12 goes into `patches/`.
+
 **fix 2, read-only analysis (11-28) of A.sqlite plus the code:** idle is 9.9 ms of a 45.6 ms cycle.
 - **Gap (b), catch-up → draft 1:** idle 3.95 ms. ~1.8 ms of it is target CPU sampling over the 248k vocab, 20 positions per cycle at ~130–150 µs each (`sampling.cpp:134`, `:744`). ~1.1 ms is unattributed pure CPU (`server-context.cpp:5088`→`:5127`).
 - **Draft chain:** serial, because `speculative.cpp:2194` samples on the CPU and round-trips the hidden row through host memory.
