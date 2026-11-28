@@ -419,7 +419,46 @@ Owner asked whether CPU SIMD, Resizable BAR or compression could speed up restor
 - The time-vs-size split comes from a rough fit (r 0.40).
 - Unknown whether a restore stalls the other slots' decode. ~650 restores/h × 0.3 s ≈ 3 min/h if it does.
 
-**blocking decisions:** resolved 11-28. Owner OK'd the pause but chose to "wait for eval end". dun's overnight Swift eval started 00:04 PST and needs 8–10 h. dun-2a will message corrallm-72 when it ends.
+**nsys result (11-28, private copy during a pause from 06:28 to 07:13; production back at 07:14):**
+- **GPU:** busy 76% over a 70 s steady 4-slot window. One main thread spends 62% of its time in `cudaStreamSynchronize`.
+- **Decode cycle:** 45.9 ms. Idle per cycle:
+  - MTP draft chain: 8.9%. ~1.9 ms per step; ~1 ms of that is CPU.
+  - An unidentified CPU stretch before the chain: 8.2%.
+  - Target-phase gaps: ~5.5%.
+  - Post-verify CPU: 4.3%.
+- **Swap stalls (cache save/restore):** 2.2% net.
+- **CUDA graphs:** they do fire, for both target and draft. About 5% of graph launches are re-captures, at batch changes and swaps.
+- **Restore cost:** it is set by the copy count, not by bytes. 2.6k–33k `cudaMemcpyAsync` calls of ~90 KB each, at ~6.5 µs CPU per call. Logged medians:
+
+  | GPU state | Restore | Save |
+  |---|---|---|
+  | Under load, no nsys | 113 ms | 80 ms |
+  | Idle | 72 ms | 59 ms |
+
+- **A/B, aggregate tok/s at 4 slots** (single runs; treat gaps under ~5% as noise):
+
+  | Arm | tok/s |
+  |---|---|
+  | n-max 4 (production) | 195.7 |
+  | n-max 3 | 178.8 |
+  | n-max 2 | 168.2 |
+  | PAR_SAMPLING off | 194.4 |
+
+  → n-max 4 stays. p8 par-sampling gives no measurable gain at 4 slots.
+- **Not run:** `--cache-ram 0`. CPU sampling was denied, because perf_event_paranoid needs root.
+
+Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
+
+**candidate fixes:**
+1. Coalesce restore/save copies into one copy per tensor in the state read/write path. This saves about 30–60 ms per swap.
+2. Find the 8.2% CPU stretch. Needs a CPU-sampled nsys run (owner sets `kernel.perf_event_paranoid=1`).
+3. Draft-step CPU, ~1 ms × 4 per cycle.
+
+**blocking decisions (owner):**
+- Which fix to try first.
+- Whether to allow perf sampling (needs sudo sysctl).
+
+Pause history: owner OK'd the pause but chose to "wait for eval end". dun's overnight Swift eval started 00:04 PST and needs 8–10 h. dun-2a will message corrallm-72 when it ends.
 **also (owner 11-28):** GPU util looks stuck at ~60% with 4 slots busy. **Live read-only diagnosis, 11-28 00:5x, 304 s window, 3–4 slots busy:**
 - **GPU:** util mean 74% (p10 45%, p90 100%). No clock or power cap.
 - **Throughput:** 9.6 steps/s, about 104 ms per step, 134 tok/s aggregate.
