@@ -418,7 +418,12 @@ Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behi
   - **Load generator fixed:** `load3.py` primes the conversations first (0 hits before, because requests took 80–140 s and each 110 s window had only turn 1).
   - **Window-3 arms:** `prof/window3-arms.md`.
 - ◐ **2, per-decode CPU prep:** ~38% of main-thread samples. Is #30685 (async input copies) in the base? Attention mask on the GPU or built incrementally?
-- ◐ **3, serial MTP draft chain:** ~9% idle. Does #31750 (KV-only MTP catch-up graphs) fit our stack (p11)?
+- ◐ **3, serial MTP draft chain (analysis 11-28):**
+  - **Draft sampling** is already on the GPU (top-k 10, common.h:362). The CPU still samples among those 10 because probabilistic mode needs `result_q` → one sync per step.
+  - **Hidden-row host round trip:** only ~46 µs GPU / ~0.1 ms CPU per cycle → not worth fixing.
+  - **#31750:** applies cleanly (branch `iode/trial-31750` 950f87533), does not touch p11, cuts only catch-up GPU work, < 1% expected. Smoke test pending; the 3080 can run it with Qwen3.5-0.8B-Q8_0, which has an MTP head.
+  - **The only real lever:** a multi-sequence in-graph draft chain (extend #27173: single-seq, greedy only, reports +12.8% on 2×5090). Estimate 3–5%, 600–900 LOC, 1–2 weeks. Owner decision: build it? And probabilistic vs greedy (greedy is cheaper but lowers acceptance)?
+  - **Also:** #31415 (19 lines, stops MTP graph realloc) is worth adding to a trial.
 
 **risks:** parallel builds load the box (load 75 on 11-28) → nice -n 19, -j4. **blocking decisions:** none yet.
 
