@@ -392,6 +392,39 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
+### ◐ P93 — Host prompt-cache restore speed (Swift, 5090) — 2026-11-27
+Owner asked whether CPU SIMD, Resizable BAR or compression could speed up restores from `--cache-ram`. Measured from the production journal: 3 h, 1,956 restores, read-only.
+
+**Restore times** (sizes come from a fit of the logged `cache state` sizes, ≈0.0373 MiB/token + 176 MiB fixed):
+
+| Entry size | Median restore | p90 |
+|---|---|---|
+| 15–30k tok (~1.05 GiB) | 256 ms | 415 ms |
+| 30–50k tok | 310 ms | 462 ms |
+| 50–70k tok (~2.1 GiB) | 303 ms | 438 ms |
+
+**Findings:**
+- **Bytes do not set the time.** Doubling the size adds ~50 ms. The fit gives ~106 ms fixed (r 0.40, rough). Median ~5 GiB/s, best ~15 GiB/s.
+- **Copy path is already good.** Entries are pinned (p3 pool, `LLAMA_HOST_POOL_MAX_PINNED_MB=24576`). The CUDA backend issues one async copy per tensor and syncs once (ggml-cuda.cu:1039-1056).
+- **Ruled out:**
+  - SIMD: no CPU copy on this path.
+  - ReBAR: already on (BAR1 32 GiB) and not used by DMA.
+  - Pageable staging: entries are pinned.
+  - Chunk size: 3080 microbenchmark shows 64 MiB copies are as fast as 1 GiB ones.
+- **Compression:** it can only cut the byte-dependent part, about 50–150 ms of ~300 ms.
+
+**next:** find the fixed ~100–250 ms. Time one restore on an idle 5090 (`corrallm pause` window), with nsys or extra timing inside `server_prompt_cache::load`. This separates GPU contention from CPU work in `load()`.
+
+**risks:**
+- The time-vs-size split comes from a rough fit (r 0.40).
+- Unknown whether a restore stalls the other slots' decode. ~650 restores/h × 0.3 s ≈ 3 min/h if it does.
+
+**blocking decisions:** owner approves a pause window on Swift for the idle test.
+
+**optional extensions:** a q4 copy of the cached KV, or nvCOMP. Only if bytes turn out to matter; a lossy copy needs a KLD check.
+
+Evidence: scratchpad `bw/` (parse.py, h2d.cu), session 04698534.
+
 ### ◐ P89 — KV admission: miss data, better estimates, Swift per-request cap 86k → 100k — 2026-11-26
 Owner 11-26: "200k per stream with admission?" → 100k instead (2 × 100k fits the 229,376 pool); "use size + max output, collect
 better data about our misses"; "finish this out now, use subagents". Today: kvAsk (internal/proxy/kvpool.go:28) = max(body/bytesPerToken,
