@@ -494,7 +494,19 @@ Evidence: scratchpad `prof/` (A.nsys-rep, A.sqlite, per-arm logs, load.py).
 - **Eval note:** dun's S0/S1 run with -bs from 13:55 on; L5 ran without it.
 - **next:** compare live tok/s by busy slots (model page) before vs after, once ≥24 h of data exists.
 
-**Simpler fix candidate found after window 2:** upstream #32489 (in base 79c69f4b0) already batches set_n through `cudaHostRegister`. p3's shim expects `AlreadyRegistered`, but the driver returns `InvalidValue`, so it falls back to one copy per range. A ~5-line p3 fix may make p12 unnecessary. Test it against p12 on the 3080 first.
+**Simpler fix candidate found after window 2:** upstream #32489 (in base 79c69f4b0) already batches set_n through `cudaHostRegister`. p3's shim expects `AlreadyRegistered`, but the driver returns `InvalidValue`, so it falls back to one copy per range. A ~5-line p3 fix may make p12 unnecessary.
+- **Result (11-28, 3080):** branch `iode/p3-shim-fix` fbe21bb6b, +10/−1 lines. Correct, and copies go to 19. But upstream's zero-copy kernel reads host memory over PCIe, and each call does malloc/free for its descriptors.
+- **Server medians, save / restore:**
+
+  | Build | Save | Restore |
+  |---|---|---|
+  | base | 13.1–13.6 ms | 13.9–17.1 ms |
+  | p3fix | 12.8 ms | 15.6 ms |
+  | p12 | 9.8 ms | 12.5 ms |
+
+- **Busy GPU:** p3fix restore is about 2× slower than base.
+- → **keep p12.**
+- **next:** p12 on the 5090 with a load generator that actually hits the cache (window 2 got 0 restores). Then owner decides on adding it to `patches/`.
 
 **next window (ask dun):**
 - Warm A/B of `-bs`, 2× each, alternating.
