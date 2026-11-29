@@ -399,6 +399,10 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
 - Quant choice: UD-Q6_K 3.1, 21.98 GB, smaller than Swift Q6_K_S (22.86 GB), so it runs at production -c 229376. Owner 11-28 rejected UD-Q6_K_XL because it needs -c 147456 ("losing too much ctx"). UD-Q5_K_M (19.87 GB) exists, but Q6_K quality fits the same ctx. Quant noise (KLD about 0.002) is small next to a model difference.
 - **Prep done:** UD-Q6_K is at ~/.corrallm/models/base/ (sha ok), with the same 866 tensor names as Swift and MTP present.
 - **Swift bench arm** started 20:34 against production (`llm-bench --classes coding,tooluse,adversarial --runs 3 --pin-sampling`, key bench-p95, out in the scratchpad qwen-base/).
+- **Swift arm result (20:34-22:32, under contention):**
+  - Baseline toolset 95/108 (88%), mcpshell 76/84 (90%), polylsp 67/84 (80%). Total 238/276 stages.
+  - Class scores: adversarial +1.00, coding +1.00, tooluse +0.73.
+  - The publish to the DB got 401 (admin token), so the results are only on disk, copied to ~/.corrallm/var/bench-p95/swift-20261128-203441/.
 - **Owner 11-28:** "just swap it over swift". The base arm runs in production under the Swift served name, with no pause.
 - **Swap config:**
   - `~/.corrallm/config-base-20261128.yaml` changes only -m and --mmproj.
