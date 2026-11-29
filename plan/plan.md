@@ -441,6 +441,13 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
   - The binary is `~/.corrallm/tools/llama.cpp-staging/stack-20261128-sm120/bin` (fork 8955d9297, sm_120 only, Swift only; other backends keep ${tool:llama.cpp}). `LLAMA_PAR_SAMPLING=1` was removed.
   - Rollback: `corrallm config load ~/.corrallm/config-pre-stack-20261129.yaml --force` + `backend restart --drain 5m`.
   - **follow-up after dun's run:** move the patch set into the recipe (DEPLOY.md path A, 86;120) so the tool pin owns it again.
+  - **Upstream check 11-29:**
+    - 130 commits after 79c69f4b0 (to f6d944f6d, 11-25..11-29). #30685 and #30139 merged upstream; #31750 has not.
+    - No upstream server, prompt-cache or MTP throughput change, and none of our patches is superseded.
+    - Rebase blocker: the CUDA FA refactor (#32901, #32626, #33063) conflicts with p9a in fattn-mma-f16.cuh, fattn-vec.cuh and fattn.cu; p9b is likely the same.
+    - Worth a look: #30318 (seq-state restore fix with ON_DEVICE).
+    - The fork log shows our series twice (8fbb2b3b8..8d10929e2 and 98d7d9f72..601156669); check which is stale before a real rebase.
+    - Not urgent; rebase after dun's run.
 **Targets, owner 11-28 "Let's get going!":**
 - ✅ **T1 done 17:1x:** branch `iode/stack-2026-11-28` = 601156669 + 1a1371cee (#30685) + f73fdf6dc (#30139) + 51151bbb0 (#31750) + 8955d9297 (README). All picks were clean.
   - **3080 tests:** archs 433/433; tensor tests pass; pytest same 66/6.
