@@ -436,6 +436,11 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
     - -bs: keep (+6%, one run each, noisy; it does not hurt).
     - Stack: no decode gain; warm prefill p90 -30%.
     - dun's 52 h run starts now with Swift frozen, so a stack deploy waits until the run ends.
+- **STACK LIVE 11-29 13:52:28 PST** (owner "deploy it, if it's bit identical"), before dun's 52 h run started:
+  - cmd hash 5c6fbcb51aa0 -> 1321a16ae9c3. VRAM 31.5 GB, health ok.
+  - The binary is `~/.corrallm/tools/llama.cpp-staging/stack-20261128-sm120/bin` (fork 8955d9297, sm_120 only, Swift only; other backends keep ${tool:llama.cpp}). `LLAMA_PAR_SAMPLING=1` was removed.
+  - Rollback: `corrallm config load ~/.corrallm/config-pre-stack-20261129.yaml --force` + `backend restart --drain 5m`.
+  - **follow-up after dun's run:** move the patch set into the recipe (DEPLOY.md path A, 86;120) so the tool pin owns it again.
 **Targets, owner 11-28 "Let's get going!":**
 - ✅ **T1 done 17:1x:** branch `iode/stack-2026-11-28` = 601156669 + 1a1371cee (#30685) + f73fdf6dc (#30139) + 51151bbb0 (#31750) + 8955d9297 (README). All picks were clean.
   - **3080 tests:** archs 433/433; tensor tests pass; pytest same 66/6.
