@@ -425,6 +425,17 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
 - **optional extensions:** run dun's evals on base; a KLD run vs base-q8 logits.
 
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
+
+- **T5 result (11-29 12:43-13:26, Swift paused; results in ~/.corrallm/var/t5-w3-20261129/):**
+  - Box load was 20-50 (aw4 builds), so absolute tok/s is low and the CPU side is noisy. Each arm ran once; the repeat arms (A0NBr, A0r, STACKr, NOP8) were skipped for time.
+  - Aggregate decode at about 3.7 busy: A0 (prod + -bs) 72.6 tok/s, A0NB (prod, no -bs) 68.3 (-bs +6%), STACK (-bs) 71.8 (= A0).
+  - MTP acceptance 0.61 on all three. Greedy output identical on all three.
+  - Warm prompt_ms p90: STACK 1814 vs A0 2596. Restore mean: STACK 128 ms vs A0 109 ms.
+  - KLD: STACK and A0 are bit-identical (mean 0.5003, same top-p 90.05%). The absolute value is far off the 0.0016 from 11-24 (PPL 263 vs base 109, median 0.00045). This points to a reference/recipe mismatch, not a model change. Not investigated.
+  - Reading:
+    - -bs: keep (+6%, one run each, noisy; it does not hurt).
+    - Stack: no decode gain; warm prefill p90 -30%.
+    - dun's 52 h run starts now with Swift frozen, so a stack deploy waits until the run ends.
 **Targets, owner 11-28 "Let's get going!":**
 - ✅ **T1 done 17:1x:** branch `iode/stack-2026-11-28` = 601156669 + 1a1371cee (#30685) + f73fdf6dc (#30139) + 51151bbb0 (#31750) + 8955d9297 (README). All picks were clean.
   - **3080 tests:** archs 433/433; tensor tests pass; pytest same 66/6.
