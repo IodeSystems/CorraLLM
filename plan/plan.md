@@ -392,6 +392,19 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
+### ◐ P95 — Base Qwen3.8 27B (Unsloth UD-Q6_K_XL 3.1) vs Swift 1.5 quality — 2026-11-28
+
+Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), and let's try it out to see if we can see the difference between Swift and regular".
+- No Swift-vs-base quality test is on record. Stock was removed untested (done.md:2139, :346). KLD cannot compare two different models, so this needs the bench.
+- Quant choice: UD-Q6_K_XL, 25.30 GB, the largest Unsloth file that fits with KV. Q8_0 is 29.05 GB and leaves no room for KV. The earlier UD-Q5_K_XL 3.1 failed KLD (plan.md:1119).
+- **next:** a prep agent downloads the file, checks the MTP tensors, finds the 81-stage bench how-to and its run-to-run variance, and drafts a serve cmd at reduced -c.
+- **Arms:**
+  - The Swift arm runs against live production, with no pause. Quality is what we measure; speed is confounded by load.
+  - The base arm needs the 5090 in a pause window, added onto the T5 window and coordinated with dun.
+- **risks:** pass/fail noise is about ±1 stage per run (77 vs 78 of 81), so several runs per arm are needed. Reduced -c means long-context stages may differ.
+- **blocking decisions:** whether to lengthen the T5 pause window for the base arm, and by how long once the bench wall time is known.
+- **optional extensions:** run dun's evals on base; a KLD run vs base-q8 logits.
+
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
 **Targets, owner 11-28 "Let's get going!":**
 - ✅ **T1 done 17:1x:** branch `iode/stack-2026-11-28` = 601156669 + 1a1371cee (#30685) + f73fdf6dc (#30139) + 51151bbb0 (#31750) + 8955d9297 (README). All picks were clean.
