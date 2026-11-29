@@ -403,6 +403,10 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
   - Baseline toolset 95/108 (88%), mcpshell 76/84 (90%), polylsp 67/84 (80%). Total 238/276 stages.
   - Class scores: adversarial +1.00, coding +1.00, tooluse +0.73.
   - The publish to the DB got 401 (admin token), so the results are only on disk, copied to ~/.corrallm/var/bench-p95/swift-20261128-203441/.
+- **SWAPPED 11-29 03:49:43 PST** (dun's S0/S1 ended 03:44):
+  - cmd hash 5c6fbcb51aa0 -> b29755071978, VRAM 30.7 GB, health ok.
+  - The base bench arm started right after, key bench-p95-base.
+  - Revert time: not yet.
 - **Owner 11-28:** "just swap it over swift". The base arm runs in production under the Swift served name, with no pause.
 - **Swap config:**
   - `~/.corrallm/config-base-20261128.yaml` changes only -m and --mmproj.
