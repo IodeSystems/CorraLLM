@@ -392,7 +392,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
-### ◐ P95 — Base Qwen3.8 27B (Unsloth UD-Q6_K_XL 3.1) vs Swift 1.5 quality — 2026-11-28
+### ✅ P95 — Base Qwen3.8 27B (Unsloth UD-Q6_K_XL 3.1) vs Swift 1.5 quality — 2026-11-28
 
 Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), and let's try it out to see if we can see the difference between Swift and regular".
 - No Swift-vs-base quality test is on record. Stock was removed untested (done.md:2139, :346). KLD cannot compare two different models, so this needs the bench.
@@ -406,7 +406,7 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
 - **SWAPPED 11-29 03:49:43 PST** (dun's S0/S1 ended 03:44):
   - cmd hash 5c6fbcb51aa0 -> b29755071978, VRAM 30.7 GB, health ok.
   - The base bench arm started right after, key bench-p95-base.
-  - Revert time: not yet.
+  - **REVERTED 11-29 09:05:16 PST** (owner "Yep, revert"): cmd hash back to 5c6fbcb51aa0, health ok, dun told. Base served the Swift name from 03:49:43 to 09:05:16; activity rows in that window are base Qwen.
 - **Base arm result (03:51-04:58):**
   - 233/276 stages vs Swift 238/276: baseline 92/108, mcpshell 75/84, polylsp 66/84.
   - tooluse +0.48 vs Swift +0.73; adversarial and coding both +1.00.
