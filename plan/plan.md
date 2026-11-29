@@ -396,7 +396,12 @@ still open. Items parked on hardware rather than on a decision are in §9.
 **Targets, owner 11-28 "Let's get going!":**
 - ◐ **T1, candidate stack:** branch `iode/stack-2026-11-28` = nop8 (incl. p12) + #30685 + #30139 + #31750. Each pick only if it applies cleanly and passes the 3080 tests. Build for sm_120 with the production recipe.
 - ◐ **T2, window prep:** KLD recipe vs the Swift reference (quality bar: no KLD regression) plus A/B arms with load3.py (A0 vs STACK, p12 restore metrics).
-- ◐ **T3, CUDA graph recaptures:** find what triggers them (read-only: A.sqlite + code).
+- ✅ **T3, CUDA graph recaptures — leave alone.**
+  - **Steady decode:** 0 recaptures and 0 direct runs in 1122 cycles.
+  - **Triggers:** shape changes only — prefill chunks (never captured), the slot count changing 4↔3 (n_tokens 20↔15), and rare n_kv steps of 256.
+  - **Cost:** ~0.3–0.4% of wall time. The fixes (skip warm-up, pad, per-shape cache) each save ≤ 0.3%.
+  - **The 21% `cuLaunchKernel` samples:** mostly launch-queue backpressure (`sched_yield`, the GPU is busy), not CPU work.
+  - Scripts: scratchpad `an4–9.py`.
 - ◻ **T4, live `-bs` read:** ~18:00, tok/s by busy slots, before vs after 13:55.
 - ◻ **T5, window ~19:00 with dun:** run T2 → deploy if it wins.
 
