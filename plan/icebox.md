@@ -265,3 +265,14 @@ Nothing merged since base touches qwen35/GDN/MTP/server; no p1–p11 patch merge
 - merged #30318 seq state restore ON_DEVICE fix; #30685 async input copies (measure).
 - watch: #32337 ragged GDN batching (RFC), #32358 cross-slot prefix (vs p6), #29143 d2t trim (vs p11), #31802 fused q8_0 FA (vs p9).
 - rebase cost: merged #32901 FA refactor conflicts p9 in fattn.cu.
+
+## Swift-trained MTP head / own drafter (looked at 2026-11-28)
+- **Swift's head is the base Qwen3.8 head.** Measured: all 15 `blk.64.*` tensors are byte-identical, Swift Q8_0 vs base Q8_0 GGUF (body tensors differ, so the check works). The SixVolts card agrees.
+- **No Swift-specific drafter published.** The MLX and AMD "MTP" releases are re-packaged extractions of the same base head, so converting them to GGUF gains nothing.
+- **Train our own:**
+  - Data: 86,750 non-ZDR Swift rows in `activity_payload`.
+  - Tooling: NeMo AutoModel, Speculators FastMTP.
+  - Expected gain: about +3–8% decode, based on DevDock Speedy-MTP self-distillation (+2–3 pts acceptance). One report made it worse.
+  - Cost: needs BF16 hidden states, ~54 GB (doesn't fit the 5090 alongside production), so CPU offload, days.
+- **Alternative:** the base-Qwen DFlash2 drafter. P42 arm E: +6% decode, 1 run, batch 1, cost 57k ctx.
+- **Resume when:** a Swift-trained head appears, OR the 5090 gets a free multi-day window, OR the owner asks for a DFlash2 4-slot A/B.
