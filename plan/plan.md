@@ -407,6 +407,13 @@ Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), a
   - cmd hash 5c6fbcb51aa0 -> b29755071978, VRAM 30.7 GB, health ok.
   - The base bench arm started right after, key bench-p95-base.
   - Revert time: not yet.
+- **Base arm result (03:51-04:58):**
+  - 233/276 stages vs Swift 238/276: baseline 92/108, mcpshell 75/84, polylsp 66/84.
+  - tooluse +0.48 vs Swift +0.73; adversarial and coding both +1.00.
+  - Completion tokens 336k vs Swift 243k (+38%); turns 1215 vs 1158.
+  - The losses fall on mcpshell-architecture and mcpshell-instructions. Base wins codex-plan-2-cache in 2 of 3 toolsets.
+  - Results are at ~/.corrallm/var/bench-p95/base-20261129-035116/.
+  - Reading: the stage gap (-5) is near noise. The token gap (+38%) is not: Swift is shorter for the same work. Recommend revert.
 - **Owner 11-28:** "just swap it over swift". The base arm runs in production under the Swift served name, with no pause.
 - **Swap config:**
   - `~/.corrallm/config-base-20261128.yaml` changes only -m and --mmproj.
