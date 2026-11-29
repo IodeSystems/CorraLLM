@@ -394,7 +394,16 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
 **Targets, owner 11-28 "Let's get going!":**
-- ◐ **T1, candidate stack:** branch `iode/stack-2026-11-28` = nop8 (incl. p12) + #30685 + #30139 + #31750. Each pick only if it applies cleanly and passes the 3080 tests. Build for sm_120 with the production recipe.
+- ✅ **T1 done 17:1x:** branch `iode/stack-2026-11-28` = 601156669 + 1a1371cee (#30685) + f73fdf6dc (#30139) + 51151bbb0 (#31750) + 8955d9297 (README). All picks were clean.
+  - **3080 tests:** archs 433/433; tensor tests pass; pytest same 66/6.
+  - **MTP smoke (0.8B):** sequential greedy outputs identical; acceptance 0.574 → 0.578.
+  - **5090 binaries (sm_120 only, recipe flags, ALL_QUANTS=ON):** `scratchpad/stack/build-5090/`, `scratchpad/nop8/build-5090/`.
+  - **Deploy:**
+    - Patch set `scratchpad/stack/patches-2026-11-28/` (13 files: p1–p11 without p8, q1 = p12, q2–q4 = picks).
+    - Steps in `scratchpad/stack/DEPLOY.md`.
+    - Production builds = patch files applied to src at pin 79c69f4b0. The P52 gate runs only on daemon builds.
+    - Durable copy: `~/.corrallm/tools/llama.cpp-staging/` (patch set + DEPLOY.md).
+- (T1 original:) branch `iode/stack-2026-11-28` = nop8 (incl. p12) + #30685 + #30139 + #31750. Each pick only if it applies cleanly and passes the 3080 tests. Build for sm_120 with the production recipe.
 - ◐ **T2, window prep:** KLD recipe vs the Swift reference (quality bar: no KLD regression) plus A/B arms with load3.py (A0 vs STACK, p12 restore metrics).
 - ✅ **T3, CUDA graph recaptures — leave alone.**
   - **Steady decode:** 0 recaptures and 0 direct runs in 1122 cycles.
