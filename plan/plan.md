@@ -397,10 +397,14 @@ still open. Items parked on hardware rather than on a decision are in §9.
 Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), and let's try it out to see if we can see the difference between Swift and regular".
 - No Swift-vs-base quality test is on record. Stock was removed untested (done.md:2139, :346). KLD cannot compare two different models, so this needs the bench.
 - Quant choice: UD-Q6_K 3.1, 21.98 GB, smaller than Swift Q6_K_S (22.86 GB), so it runs at production -c 229376. Owner 11-28 rejected UD-Q6_K_XL because it needs -c 147456 ("losing too much ctx"). UD-Q5_K_M (19.87 GB) exists, but Q6_K quality fits the same ctx. Quant noise (KLD about 0.002) is small next to a model difference.
-- **next:** a prep agent downloads the file, checks the MTP tensors, finds the 81-stage bench how-to and its run-to-run variance, and drafts a serve cmd at reduced -c.
-- **Arms:**
-  - The Swift arm runs against live production, with no pause. Quality is what we measure; speed is confounded by load.
-  - The base arm needs the 5090 in a pause window, added onto the T5 window and coordinated with dun.
+- **Prep done:** UD-Q6_K is at ~/.corrallm/models/base/ (sha ok), with the same 866 tensor names as Swift and MTP present.
+- **Swift bench arm** started 20:34 against production (`llm-bench --classes coding,tooluse,adversarial --runs 3 --pin-sampling`, key bench-p95, out in the scratchpad qwen-base/).
+- **Owner 11-28:** "just swap it over swift". The base arm runs in production under the Swift served name, with no pause.
+- **Swap config:**
+  - `~/.corrallm/config-base-20261128.yaml` changes only -m and --mmproj.
+  - The revert is `config-pre-base-20261128.yaml`.
+  - Activity rows from the window stay under the Swift name, so record the swap and revert times here.
+- **next:** swap after dun's "done" message. S0 is estimated to end about 22:30, S1 about 02:00 on 11-29. dun asked us to wait; if the owner overrides, give dun the swap time so it can tag trials. Then `corrallm config load` + `backend restart --drain 5m`, the base bench arm, and the revert.
 - **risks:** pass/fail noise is about ±1 stage per run (77 vs 78 of 81), so several runs per arm are needed. Reduced -c means long-context stages may differ.
 - **blocking decisions:** whether to lengthen the T5 pause window for the base arm, and by how long once the bench wall time is known.
 - **optional extensions:** run dun's evals on base; a KLD run vs base-q8 logits.
