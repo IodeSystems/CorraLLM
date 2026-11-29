@@ -393,6 +393,15 @@ still open. Items parked on hardware rather than on a decision are in §9.
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
 ### ◐ P94 — Next throughput items + drop p8 — 2026-11-28
+**Targets, owner 11-28 "Let's get going!":**
+- ◐ **T1, candidate stack:** branch `iode/stack-2026-11-28` = nop8 (incl. p12) + #30685 + #30139 + #31750. Each pick only if it applies cleanly and passes the 3080 tests. Build for sm_120 with the production recipe.
+- ◐ **T2, window prep:** KLD recipe vs the Swift reference (quality bar: no KLD regression) plus A/B arms with load3.py (A0 vs STACK, p12 restore metrics).
+- ◐ **T3, CUDA graph recaptures:** find what triggers them (read-only: A.sqlite + code).
+- ◻ **T4, live `-bs` read:** ~18:00, tok/s by busy slots, before vs after 13:55.
+- ◻ **T5, window ~19:00 with dun:** run T2 → deploy if it wins.
+
+Owner decision at T5: deploy the stack. The mask cache and the draft-chain graph wait on the T5 results.
+
 Owner 11-28: "drop p8, and lets have agents investigate 1,2,3". The catalog behind this is in this session's answer, summarized here:
 - ◐ **p8 drop, branch ready 11-28:** `iode/master-2026-11-28-nop8` 601156669 = c4cb1b718 − p8a/p8b + p12 + README update. Clean rebase.
   - **Tests (3080, FA_ALL_QUANTS=OFF):** same 66 pass / 6 fail as base. One of the 6, `test_n_probs_post_backend_sampling`, also fails on base: top_probs order differs between near-tied probabilities (0.0687 vs 0.0685) with -bs; the sampled token matches.
