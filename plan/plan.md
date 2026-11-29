@@ -411,7 +411,12 @@ still open. Items parked on hardware rather than on a decision are in §9.
   - **Cost:** ~0.3–0.4% of wall time. The fixes (skip warm-up, pad, per-shape cache) each save ≤ 0.3%.
   - **The 21% `cuLaunchKernel` samples:** mostly launch-queue backpressure (`sched_yield`, the GPU is busy), not CPU work.
   - Scripts: scratchpad `an4–9.py`.
-- ◻ **T4, live `-bs` read:** ~18:00, tok/s by busy slots, before vs after 13:55.
+- ✅ **T4, live `-bs` read (18:0x): NO decode gain, possibly a regression, but mix-confounded.**
+  - **Per-request decode tok/s at 4 busy slots:** 53.0 after (n=1878) vs 57.3 before (n=3265), −7%. At 3 busy −12%, at 2 busy −15%, at 1 busy flat.
+  - **By caller at 4 busy:** aw4 −3%, dun −11% (S0/S1 started ~13:00), raglit flat.
+  - **Acceptance:** 64.2% vs 64.8%. Prefill: no build effect.
+  - **Noise:** 11-27 was 65–67 at 4 busy, so day-to-day swings exceed 7–9%.
+  - → T5 adds a controlled A0 with -bs vs A0 without -bs (A0NB). Keep -bs until then. Rollback steps are under P93.
 - ◻ **T5, window ~19:00 with dun:** run T2 → deploy if it wins.
 
 Owner decision at T5: deploy the stack. The mask cache and the draft-chain graph wait on the T5 results.
