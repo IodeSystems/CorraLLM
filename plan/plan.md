@@ -396,7 +396,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), and let's try it out to see if we can see the difference between Swift and regular".
 - No Swift-vs-base quality test is on record. Stock was removed untested (done.md:2139, :346). KLD cannot compare two different models, so this needs the bench.
-- Quant choice: UD-Q6_K_XL, 25.30 GB, the largest Unsloth file that fits with KV. Q8_0 is 29.05 GB and leaves no room for KV. The earlier UD-Q5_K_XL 3.1 failed KLD (plan.md:1119).
+- Quant choice: UD-Q6_K 3.1, 21.98 GB, smaller than Swift Q6_K_S (22.86 GB), so it runs at production -c 229376. Owner 11-28 rejected UD-Q6_K_XL because it needs -c 147456 ("losing too much ctx"). UD-Q5_K_M (19.87 GB) exists, but Q6_K quality fits the same ctx. Quant noise (KLD about 0.002) is small next to a model difference.
 - **next:** a prep agent downloads the file, checks the MTP tensors, finds the 81-stage bench how-to and its run-to-run variance, and drafts a serve cmd at reduced -c.
 - **Arms:**
   - The Swift arm runs against live production, with no pause. Quality is what we measure; speed is confounded by load.
