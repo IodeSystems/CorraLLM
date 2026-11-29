@@ -392,6 +392,18 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 - ✖ P91 Kintsugi vs Swift BFCL — dropped 11-27 (slower, fork-only, gain unproven); see done.md.
 
+### ◐ P96 — dun fhe-eval 52 h run on Swift — 2026-11-29
+
+- **Run:** started 14:05:17 PST (pi arm) and 14:06:09 (dun arm), 2 concurrent requests, key ck-4a4196e7… (child of `dun`, interactive). Ends about 12-01.
+- **Swift is frozen** for the run at cmd 1321a16ae9c3 (P94 stack + -bs): no swap and no config change. A ≤5 min restart is OK if dun is told the time.
+- **Owner 11-29 on the aw4 contention:** "just let it ride ... just make it interactive". dun is already interactive. No per-group in-flight cap (none exists in corrallm), and preempt is not applied (prepared at ~/.corrallm/config-preempt-20261129.yaml).
+- **Watcher:** user unit `fhe-watch-20261129`, script ~/.corrallm/var/fhe-run-20261129/watch.py.
+  - rows.csv holds every finished row of the key.
+  - alerts.log gets a line when queued_ms ≥500, an error or status≠200, hold_ms>0, or more than 2 in flight.
+- **next:** stop the watcher at dun's "run done" (`systemctl --user stop fhe-watch-20261129`). Then do the P94 follow-ups: recipe/86;120 build and the upstream rebase.
+- **risks:** aw4 can take 3 slots while dun is between turns, so dun waits for an aw4 request to end. dun subtracts queue time per trial.
+- **optional extensions:** a per-group maxInFlight scheduler feature, if this contention comes up again.
+
 ### ✅ P95 — Base Qwen3.8 27B (Unsloth UD-Q6_K_XL 3.1) vs Swift 1.5 quality — 2026-11-28
 
 Owner 11-28: "Let's try the Qwen 27b equivalent unsloth quant (best possible), and let's try it out to see if we can see the difference between Swift and regular".
