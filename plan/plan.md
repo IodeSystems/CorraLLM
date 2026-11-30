@@ -394,7 +394,7 @@ still open. Items parked on hardware rather than on a decision are in §9.
 
 ### ◐ P96 — dun fhe-eval 52 h run on Swift — 2026-11-29
 
-- **Run:** started 14:05:17 PST (pi arm) and 14:06:09 (dun arm), 2 concurrent requests, key ck-4a4196e7… (child of `dun`, interactive). Ends about 12-01.
+- **Run:** started 14:05:17 PST (pi arm) and 14:06:09 (dun arm), 2 concurrent requests, key ck-4a4196e7… (child of `dun`, interactive). dun ETA 11-29 20:00: about 3 days, so about 12-02. The 400s on reasoning_effort high/max are expected: agentkit resends at once at medium/xhigh. The "caller hung up" cuts are harbor timeouts.
 - **Swift is frozen** for the run at cmd 1321a16ae9c3 (P94 stack + -bs): no swap and no config change. A ≤5 min restart is OK if dun is told the time.
 - **Owner 11-29 on the aw4 contention:** "just let it ride ... just make it interactive". dun is already interactive. No per-group in-flight cap (none exists in corrallm), and preempt is not applied (prepared at ~/.corrallm/config-preempt-20261129.yaml).
 - **Watcher:** user unit `fhe-watch-20261129`, script ~/.corrallm/var/fhe-run-20261129/watch.py.
