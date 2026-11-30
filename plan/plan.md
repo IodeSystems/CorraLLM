@@ -400,6 +400,8 @@ still open. Items parked on hardware rather than on a decision are in §9.
 - **Watcher:** user unit `fhe-watch-20261129`, script ~/.corrallm/var/fhe-run-20261129/watch.py.
   - rows.csv holds every finished row of the key.
   - alerts.log gets a line when queued_ms ≥500, an error or status≠200, hold_ms>0, or more than 2 in flight.
+- **Owner 11-30, loop detection:** "Yes, cut mode". After dun's "run done", add `loopDetection: {}` to the local-Swift model entry (tolerance 3, cut, all callers including aw4) with `corrallm config load` (no cmd change, so no restart), then tell dun. It is off today: 0 loop-cut rows ever.
+- **Child keys per trial:** deferred by dun. Expired keys still count toward the 1000 cap (childkeys.go:100, :532), so they must be revoked after each trial.
 - **next:** stop the watcher at dun's "run done" (`systemctl --user stop fhe-watch-20261129`). Then do the P94 follow-ups: recipe/86;120 build and the upstream rebase.
 - **risks:** aw4 can take 3 slots while dun is between turns, so dun waits for an aw4 request to end. dun subtracts queue time per trial.
 - **optional extensions:** a per-group maxInFlight scheduler feature, if this contention comes up again.
