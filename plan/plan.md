@@ -403,7 +403,8 @@ still open. Items parked on hardware rather than on a decision are in §9.
 - **Owner 11-30, loop detection:** "Yes, cut mode". After dun's "run done", add `loopDetection: {}` to the local-Swift model entry (tolerance 3, cut, all callers including aw4) with `corrallm config load` (no cmd change, so no restart), then tell dun. It is off today: 0 loop-cut rows ever.
 - **agentkit v0.46.0** (agentkit-5c, 11-30):
   - loopdetector adds a compress rule: content or reasoning whose last 4KB compresses ≥20x is cut (KindCompress). Normal output peaks at 11.5x; a markdown table of zeros is 105x.
-  - corrallm is on v0.43.0, and its LoopDetection config exposes no Exact.CompressRatio. Bumping agentkit after loop cut is on would turn the compress rule on for all Swift callers.
+  - Update 11-30, agentkit main f7f881f (untagged): the rule moved to `loopdetector.Config.CompressWindow` (default 4096) and `CompressRatio` (default 20; negative = off). It checks content and reasoning only, never tool args. Exact.Compress* and RepetitionInfo.Rule/Ratio were removed.
+  - corrallm is on v0.43.0, and its LoopDetection config exposes no CompressRatio. The knob to add maps to loopdetector.Config.CompressRatio. Bumping agentkit after loop cut is on would turn the compress rule on for all Swift callers.
   - Choose then: bump and accept it, or add a `compressRatio` knob (-1 = off) to config.LoopDetection first.
 - **Child keys per trial:** deferred by dun. Expired keys still count toward the 1000 cap (childkeys.go:100, :532), so they must be revoked after each trial.
 - **next:** stop the watcher at dun's "run done" (`systemctl --user stop fhe-watch-20261129`). Then do the P94 follow-ups: recipe/86;120 build and the upstream rebase.
