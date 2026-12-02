@@ -155,6 +155,76 @@ func TestTrackerEventsAndSeed(t *testing.T) {
 	}
 }
 
+// Release marks a conversation evictable-first so slot pressure evicts it
+// before any live conversation; a second release is a no-op that leaves it
+// marked; a release of an unknown key succeeds without effect; and a live
+// turn that re-uses a released conversation clears the marker (the closed
+// session came back to life). The marker is the exact signal the eviction
+// path reads to order a released conversation ahead of a live one, so the
+// test asserts it distinguishes the two — positive and absence both.
+func TestTrackerReleaseEvictableFirst(t *testing.T) {
+	tr := NewTracker(0, nil)
+	sys := strings.Repeat("s", 40_000)
+	now := int64(1_000_000)
+
+	// A conversation pinned in a slot (last turn observed, on a known slot).
+	conv := "task-released"
+	turn1 := declaredTurn(t, conv, body(t, sys, "u1"))
+	_, ok := tr.Observe(Obs{Served: "swift", Instance: "pgid:1", Slot: 0, TS: now,
+		PromptTokens: 10000, CompletionTokens: 100, Turn: turn1})
+	if !ok {
+		t.Fatal("not observed")
+	}
+	key := turn1.Key
+	if tr.Evictable(key, now) {
+		t.Fatal("a live conversation must not read as evictable before a release")
+	}
+
+	// Release it: the stub is now marked evictable-first.
+	tr.Release(key)
+	if !tr.Evictable(key, now) {
+		t.Fatal("after release the conversation must be evictable-first")
+	}
+
+	// A live conversation on the same slot is NOT marked: the eviction path
+	// reads this to evict the released one first.
+	liveTurn := declaredTurn(t, "task-live", body(t, "other", "u"))
+	tr.Observe(Obs{Served: "swift", Instance: "pgid:1", Slot: 1, TS: now,
+		PromptTokens: 8000, CompletionTokens: 100, Turn: liveTurn})
+	if tr.Evictable(liveTurn.Key, now) {
+		t.Fatal("a live conversation must not be evictable-first")
+	}
+	if !tr.Evictable(key, now) || tr.Evictable(liveTurn.Key, now) {
+		t.Fatal("the marker must distinguish released (evict first) from live")
+	}
+
+	// Release again: idempotent, still marked.
+	tr.Release(key)
+	tr.Release(key)
+	if !tr.Evictable(key, now) {
+		t.Fatal("a second release must leave the conversation evictable-first")
+	}
+
+	// Release of an unknown key: a no-op that returns without error, and
+	// marks nothing.
+	tr.Release("never-seen")
+	if tr.Evictable("never-seen", now) {
+		t.Fatal("releasing an unknown key must not create an evictable stub")
+	}
+	if !tr.Evictable(key, now) {
+		t.Fatal("releasing an unknown key must not disturb a released conversation")
+	}
+
+	// A live turn re-uses the released conversation: it is not closed any
+	// more, so the marker clears.
+	tr.Observe(Obs{Served: "swift", Instance: "pgid:1", Slot: 0, TS: now + 1000,
+		PromptTokens: 11000, CachedTokens: 10900, CompletionTokens: 100,
+		Turn: declaredTurn(t, conv, body(t, sys, "u1", "a1", "u2"))})
+	if tr.Evictable(key, now+1000) {
+		t.Fatal("a live turn must clear the evictable-first marker")
+	}
+}
+
 // A turn whose body is mostly an image hashes to a few blocks inside a slice
 // sized for the whole body; the stub keeps only what it charges for.
 func TestTrackerStoresClippedBlocks(t *testing.T) {

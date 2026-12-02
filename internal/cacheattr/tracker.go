@@ -59,6 +59,7 @@ type stub struct {
 	ts         int64
 	instTok    int64 // the instance's token counter after this turn
 	activityID int64
+	evictable  bool // Release marked this closed: evict before any live conversation
 	elem       *list.Element
 }
 
@@ -188,6 +189,9 @@ func (t *Tracker) Observe(o Obs) (store.CacheRow, bool) {
 	} else {
 		sh.lru.MoveToFront(s.elem)
 		sh.bytes -= s.size()
+		// A live turn re-used the conversation: it is not closed any more, so
+		// the evictable-first marker (Release) no longer applies.
+		s.evictable = false
 	}
 	bounds := append(s.boundaries, o.PromptTokens)
 	if turn.LastUserStart >= 0 && turn.Chars > 0 {
@@ -274,6 +278,38 @@ func (t *Tracker) Committed(conv string, ts, activityID int64) {
 		s.activityID = activityID
 	}
 	sh.mu.Unlock()
+}
+
+// Release marks conversation conv's stub evictable-first: slot pressure should
+// evict it before any live conversation. It is the corrallm-side complement to
+// a caller closing its session (aw4 calls it on lease close). Idempotent, and
+// a no-op when conv is unknown (no stub): a released conversation that was
+// already forgotten costs nothing.
+func (t *Tracker) Release(conv string) {
+	if t == nil || conv == "" {
+		return
+	}
+	sh := t.shardOf(conv)
+	sh.mu.Lock()
+	if s := sh.m[conv]; s != nil {
+		s.evictable = true
+	}
+	sh.mu.Unlock()
+}
+
+// Evictable reports whether conversation conv was released: true when its stub
+// carries the evictable-first marker, false when it is live, unknown, or older
+// than the TTL. The slot-assignment and eviction paths read it to order a
+// released conversation ahead of a live one.
+func (t *Tracker) Evictable(conv string, nowMS int64) bool {
+	if t == nil || conv == "" {
+		return false
+	}
+	sh := t.shardOf(conv)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	s := sh.m[conv]
+	return s != nil && s.evictable && nowMS-s.ts <= stubTTL.Milliseconds()
 }
 
 // NoteEvent records a backend lifecycle event.
