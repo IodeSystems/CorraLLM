@@ -152,8 +152,12 @@ deploy:           ## Build, restart the service, then publish the UI (delegates 
 dev:              ## Frees :6502/:6503, runs air (Go hot-reload) + Vite (delegates to bin/dev)
 	@ADDR='$(ADDR)' ./bin/dev
 
-test:             ## Go tests
+test:             ## Go tests (then the pre-handoff gate)
 	go test ./...
+	bash scripts/handoff-check.sh
+
+handoff-check:    ## Pre-handoff gate: refuse a branch with no commits of its own, naming the uncommitted files
+	bash scripts/handoff-check.sh
 
 ## --- in-tree plugins (ext/plugins/<name>/; each has install-corrallm-plugin) ---
 # Independent of ui-build: ui/dist is the live web root.
