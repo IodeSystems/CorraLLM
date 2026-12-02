@@ -182,6 +182,87 @@ func TestEvictDropsTheOldestUntilUnderCap(t *testing.T) {
 	}
 }
 
+// A released conversation's prefix is marked evictable-first: Evict removes
+// it before any live state, even when the store is under its cap, and a
+// marker for an unknown key is a no-op that marks nothing.
+func TestStoreEvictEvictableFirst(t *testing.T) {
+	dir := t.TempDir()
+	s := &Store{Dir: dir, MaxBytes: 300}
+	ns := "ns"
+	if err := s.Prepare(ns); err != nil {
+		t.Fatal(err)
+	}
+	// Three 200-byte live states, oldest to newest.
+	for i, name := range []string{"old", "middle", "new"} {
+		p := s.Path("m", ns, name)
+		if err := os.WriteFile(p, make([]byte, 200), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		when := time.Now().Add(time.Duration(i-3) * time.Hour)
+		if err := os.Chtimes(p, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Mark the NEWEST state released: the live request takes the slot from it
+	// first, not from the oldest live state the LRU order would pick.
+	if err := s.MarkEvictable("m", ns, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsEvictable("m", ns, "new") {
+		t.Fatal("MarkEvictable did not mark the state")
+	}
+
+	removed, freed, err := s.Evict()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 2 || freed != 400 {
+		t.Fatalf("evicted %d files freeing %d bytes; want 2 and 400", removed, freed)
+	}
+	if _, err := os.Stat(s.Path("m", ns, "new")); !os.IsNotExist(err) {
+		t.Error("the released (marked) state survived an eviction that had to remove it first")
+	}
+	if _, err := os.Stat(s.Path("m", ns, "old")); !os.IsNotExist(err) {
+		t.Error("the oldest live state went before the marked one")
+	}
+	if _, err := os.Stat(s.Path("m", ns, "middle")); err != nil {
+		t.Error("the live state the cap leaves was evicted")
+	}
+	if _, err := os.Stat(s.Path("m", ns, "new") + evictableSuffix); !os.IsNotExist(err) {
+		t.Error("the marker of a removed state survived")
+	}
+
+	// The marked state is gone, and a release of a key with no saved state
+	// succeeds and marks nothing: a fresh store stays empty.
+	s2 := &Store{Dir: dir, MaxBytes: 1 << 20}
+	if err := s2.MarkEvictable("m", ns, "new"); err != nil {
+		t.Fatal("marking a key with no saved state must be a no-op, not an error")
+	}
+	if s2.IsEvictable("m", ns, "new") {
+		t.Fatal("a release of an unknown key created a marker")
+	}
+	if removed, _, err := s2.Evict(); err != nil || removed != 0 {
+		t.Fatalf("an under-cap store with no markers evicted %d files: %v", removed, err)
+	}
+
+	// Unmarking brings a released conversation back to live: under the cap it
+	// is no longer removed.
+	s3 := &Store{Dir: t.TempDir(), MaxBytes: 1 << 20}
+	_ = s3.Prepare(ns)
+	_ = os.WriteFile(s3.Path("m", ns, "a"), make([]byte, 200), 0o600)
+	if err := s3.MarkEvictable("m", ns, "a"); err != nil {
+		t.Fatal(err)
+	}
+	s3.UnmarkEvictable("m", ns, "a")
+	if s3.IsEvictable("m", ns, "a") {
+		t.Fatal("UnmarkEvictable did not clear the marker")
+	}
+	if removed, _, err := s3.Evict(); err != nil || removed != 0 {
+		t.Fatalf("an unmarked state under the cap was evicted: %d files, %v", removed, err)
+	}
+}
+
 // Has() touches the file, so asking for a state protects it from the next
 // eviction. Without that, the store evicts exactly what is about to be used.
 func TestHasMarksAStateRecentlyUsed(t *testing.T) {

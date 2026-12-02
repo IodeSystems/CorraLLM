@@ -356,6 +356,9 @@ func (s *Store) Has(model, namespace, key string) bool {
 	// about to ask for — caught by the test below, not in production.
 	now := time.Now()
 	_ = os.Chtimes(p, now, now)
+	// A live turn re-uses this conversation: it is not closed any more, so it
+	// goes back to being a live state for the next eviction pass.
+	_ = os.Remove(p + evictableSuffix)
 	return true
 }
 
@@ -366,13 +369,53 @@ func (s *Store) Prepare(string) error {
 }
 
 type entry struct {
-	path  string
-	size  int64
-	atime time.Time
+	path      string
+	size      int64
+	atime     time.Time
+	evictable bool
 }
 
-// Evict deletes least-recently-used states until the store is under its cap.
-// Returns how many files went and how many bytes that freed.
+// evictableSuffix marks a saved state to be evicted before any live state: a
+// released conversation's prefix. It is a sidecar next to the .bin, not a state
+// itself — the walk counts .bin files only, so a marker is never restored or
+// evicted as if it were a conversation.
+const evictableSuffix = ".evictable"
+
+// MarkEvictable marks a saved state to be evicted before any live state — a
+// released conversation, whose caller has said it is closed. Evict removes it
+// on the next pass, even when the store is not over its cap, so a live request
+// finds the slot free. Marking a key with no saved state is a no-op: a release
+// of an unknown key succeeds without effect.
+func (s *Store) MarkEvictable(model, namespace, key string) error {
+	p := s.Path(model, namespace, key)
+	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
+		return nil // nothing saved to mark
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p+evictableSuffix, nil, 0o600)
+}
+
+// UnmarkEvictable clears a state's evictable-first marker. The marker is gone
+// on a restore (Has) and on eviction, so this exists for a caller that wants to
+// keep a conversation live again without waiting for one of those.
+func (s *Store) UnmarkEvictable(model, namespace, key string) {
+	_ = os.Remove(s.Path(model, namespace, key) + evictableSuffix)
+}
+
+// IsEvictable reports whether a state is marked to be evicted before any live
+// one.
+func (s *Store) IsEvictable(model, namespace, key string) bool {
+	_, err := os.Stat(s.Path(model, namespace, key) + evictableSuffix)
+	return err == nil
+}
+
+// Evict removes evictable-first states, then deletes least-recently-used live
+// states until the store is under its cap. Returns how many files went and how
+// many bytes that freed. A marked state is removed even when the store is under
+// its cap: a released conversation's prefix is the one a live request should
+// take the slot from, and it should not sit there until the disk fills.
 func (s *Store) Evict() (removed int, freed int64, err error) {
 	max := s.MaxBytes
 	if max <= 0 {
@@ -384,24 +427,30 @@ func (s *Store) Evict() (removed int, freed int64, err error) {
 		if err != nil || fi.IsDir() || !strings.HasSuffix(p, ".bin") {
 			return nil //nolint:nilerr // a vanished file is not this walk's problem
 		}
-		all = append(all, entry{path: p, size: fi.Size(), atime: fi.ModTime()})
+		_, merr := os.Stat(p + evictableSuffix)
+		all = append(all, entry{path: p, size: fi.Size(), atime: fi.ModTime(), evictable: merr == nil})
 		total += fi.Size()
 		return nil
 	})
 	if err != nil {
 		return 0, 0, err
 	}
-	if total <= max {
-		return 0, 0, nil
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].atime.Before(all[j].atime) })
+	// Marked states first, LRU within each group: a released conversation is
+	// evicted before a live one, and among live ones the oldest goes first.
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].evictable != all[j].evictable {
+			return all[i].evictable
+		}
+		return all[i].atime.Before(all[j].atime)
+	})
 	for _, e := range all {
-		if total <= max {
+		if !e.evictable && total <= max {
 			break
 		}
 		if err := os.Remove(e.path); err != nil {
 			continue
 		}
+		_ = os.Remove(e.path + evictableSuffix)
 		total -= e.size
 		freed += e.size
 		removed++
