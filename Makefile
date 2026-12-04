@@ -124,7 +124,7 @@ release: ## Sign the draft vX.Y.Z's SHA256SUMS through websign, verify, publish 
 	@[ "$$(gh release view $(VERSION) --json isDraft -q .isDraft)" = true ] || { echo "make release: $(VERSION) is not a draft release (push the tag; CI makes the draft)"; exit 1; }
 	rm -rf dist/sign
 	mkdir -p dist/sign
-	gh release download $(VERSION) --pattern 'corrallm_*.tar.gz' --pattern SHA256SUMS --dir dist/sign
+	gh release download $(VERSION) --pattern '*.tar.gz' --pattern SHA256SUMS --dir dist/sign
 	cd dist/sign && sha256sum -c SHA256SUMS
 	websign sign -env .env.local -comment "corrallm $(VERSION) SHA256SUMS" -o dist/sign/SHA256SUMS.minisig dist/sign/SHA256SUMS
 	minisign -V -p site/minisign.pub -m dist/sign/SHA256SUMS | grep -qx 'Trusted comment: corrallm $(VERSION) SHA256SUMS'
