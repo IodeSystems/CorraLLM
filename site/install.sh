@@ -63,10 +63,11 @@ trap 'rm -rf "$tmp"' EXIT
 
 get "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS (a release without the stable-name assets, or no network)"
 
-# Release key, shared with dun and para (key ID 2CC27A171DE03D42). Same as minisign.pub on this site.
+# Release key, shared with dun, para and raglit (key ID 0B8E69E68561D609). Same as minisign.pub on this site.
+# Releases before v0.4.0 were signed with the previous key, 2CC27A171DE03D42.
 cat > "$tmp/minisign.pub" <<'KEY'
-untrusted comment: minisign public key 2CC27A171DE03D42
-RWRCPeAdF3rCLFMIlOWIL4mfNDKFhvF8YL3PVH3iOO35Uh6pYdqoCvDR
+untrusted comment: minisign public key 0B8E69E68561D609
+RWQJ1mGF5mmOC94stLcEvKns/xohz8+6F/OGBfU8dYCwTJFaaq4WsqTU
 KEY
 verified=0
 if [ "${CORRALLM_UNVERIFIED:-}" = 1 ]; then
@@ -75,13 +76,13 @@ elif command -v minisign >/dev/null 2>&1; then
   get "$base/SHA256SUMS.minisig" "$tmp/SHA256SUMS.minisig" || fail "could not download the SHA256SUMS signature"
   minisign -V -q -p "$tmp/minisign.pub" -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig" \
     || fail "the SHA256SUMS signature does not verify; nothing was installed"
-  echo "SHA256SUMS signature verified (key 2CC27A171DE03D42)"
+  echo "SHA256SUMS signature verified (key 0B8E69E68561D609)"
   verified=1
 else
   fail "minisign is not installed, so the release signature cannot be checked. Install minisign (apt install minisign, brew install minisign) and run this again, or set CORRALLM_UNVERIFIED=1 to install without the check"
 fi
 
-# The signature's trusted comment binds the product and version (the key is shared with dun and para).
+# The signature's trusted comment binds the product and version (the key is shared with dun, para and raglit).
 version=
 if [ "$verified" = 1 ]; then
   tc=$(sed -n 's/^trusted comment: //p' "$tmp/SHA256SUMS.minisig" | head -1)

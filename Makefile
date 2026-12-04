@@ -1,4 +1,4 @@
-.PHONY: ext-install ext-uninstall ext-test hooks install install-bin bindir gen dump-schema lint golangci run build dist agents release-dist release-sign site site-push dev deploy test ui-build clean verify-deps verify-docker
+.PHONY: ext-install ext-uninstall ext-test hooks install install-bin bindir gen dump-schema lint golangci run build dist agents release-dist release site site-push dev deploy test ui-build clean verify-deps verify-docker
 
 ADDR    ?= :6502
 VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
@@ -96,7 +96,6 @@ agents:           ## Cross-compile agent binaries into bin/agents/ for the daemo
 # binaries run where this checkout does not exist.
 # NOT on box1's checkout: ui-build rewrites ui/dist, the live web root.
 RELEASE_PLATFORMS ?= linux/amd64 linux/arm64 darwin/arm64
-MINISIGN_KEY ?=
 
 release-dist: ui-build ## Build release archives into dist/ (CI; rewrites ui/dist)
 	@rm -rf dist && mkdir -p dist
@@ -114,19 +113,24 @@ release-dist: ui-build ## Build release archives into dist/ (CI; rewrites ui/dis
 	done
 	@cd dist && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS
 
-# Signs dist/SHA256SUMS (release-dist's output) with minisign: dist/SHA256SUMS.minisig.
-# The trusted comment binds product and version, because the key is shared
-# with dun and para; site/install.sh checks it. CI runs this with the
-# MINISIGN_KEY repository secret written to a file; locally, MINISIGN_KEY is
-# the path of the secret key. Verify with site/minisign.pub.
-release-sign: ## Sign dist/SHA256SUMS -> dist/SHA256SUMS.minisig (VERSION=vX.Y.Z MINISIGN_KEY=<path>)
-	@echo "$(VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "make release-sign: $(VERSION) is not vX.Y.Z"; exit 1; }
-	@[ -n "$(MINISIGN_KEY)" ] || { echo "make release-sign: MINISIGN_KEY is not set (the path of the minisign secret key)"; exit 1; }
-	@command -v minisign >/dev/null 2>&1 || { echo "make release-sign: minisign is not on PATH"; exit 1; }
-	@[ -f dist/SHA256SUMS ] || { echo "make release-sign: no dist/SHA256SUMS (run make release-dist first)"; exit 1; }
-	rm -f dist/SHA256SUMS.minisig
-	minisign -S -s "$(MINISIGN_KEY)" -t "corrallm $(VERSION) SHA256SUMS" -m dist/SHA256SUMS
-	minisign -V -q -p site/minisign.pub -m dist/SHA256SUMS
+# A pushed v* tag makes a DRAFT release (CI: release-dist, unsigned). This
+# signs its SHA256SUMS and publishes it. The key (dun's, 0B8E69E68561D609,
+# shared with para and raglit) is in Carl's 1Password and signs through
+# websign, which asks him in the browser; .env.local holds the websign token
+# (websign enroll -product corrallm). The trusted comment binds product and
+# version, because the key is shared; site/install.sh checks it.
+release: ## Sign the draft vX.Y.Z's SHA256SUMS through websign, verify, publish (VERSION=vX.Y.Z)
+	@echo "$(VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "make release: VERSION=vX.Y.Z (the draft's tag)"; exit 1; }
+	@[ "$$(gh release view $(VERSION) --json isDraft -q .isDraft)" = true ] || { echo "make release: $(VERSION) is not a draft release (push the tag; CI makes the draft)"; exit 1; }
+	rm -rf dist/sign
+	mkdir -p dist/sign
+	gh release download $(VERSION) --pattern 'corrallm_*.tar.gz' --pattern SHA256SUMS --dir dist/sign
+	cd dist/sign && sha256sum -c SHA256SUMS
+	websign sign -env .env.local -comment "corrallm $(VERSION) SHA256SUMS" -o dist/sign/SHA256SUMS.minisig dist/sign/SHA256SUMS
+	minisign -V -p site/minisign.pub -m dist/sign/SHA256SUMS | grep -qx 'Trusted comment: corrallm $(VERSION) SHA256SUMS'
+	gh release upload $(VERSION) --clobber dist/sign/SHA256SUMS.minisig
+	gh release edit $(VERSION) --draft=false --latest
+	@echo "published $(VERSION); now make site-push (the site carries the key)"
 
 # corrallm.iodesystems.com (domain unconfirmed): the static page and install.sh,
 # served by hz. hz's API is on the home network, so the push runs here, not in

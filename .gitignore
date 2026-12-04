@@ -61,3 +61,6 @@ ext/**/__pycache__/
 ext/**/*.egg-info/
 ext/**/.pytest_cache/
 ext/**/build/
+
+# the websign token (websign enroll -product corrallm)
+.env.local
