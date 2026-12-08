@@ -38,6 +38,7 @@ import (
 	"github.com/iodesystems/corrallm/internal/gpu"
 	"github.com/iodesystems/corrallm/internal/handoff"
 	"github.com/iodesystems/corrallm/internal/metrics"
+	"github.com/iodesystems/corrallm/internal/modelwatch"
 	"github.com/iodesystems/corrallm/internal/proc"
 	"github.com/iodesystems/corrallm/internal/proxy"
 	"github.com/iodesystems/corrallm/internal/sched"
@@ -85,7 +86,7 @@ func newRoot() *cobra.Command {
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) { warnIfStaleFor(cmd.Name()) },
 	}
 	pauseCmd, unpauseCmd := newPauseCmds()
-	root.AddCommand(newSpendCmd(), newCacheCmd(), newServeCmd(), newAgentCmd(), newConfigCmd(), newDumpGraphQLCmd(), newVersionCmd(), newIntrospectCmd(), newValidateCmd(), newFeaturesCmd(), newServiceCmd(), newToolsCmd(), newAuthCmd(), newRequestCmd(), newKeysCmd(), newBackendCmd(), pauseCmd, unpauseCmd)
+	root.AddCommand(newSpendCmd(), newCacheCmd(), newServeCmd(), newAgentCmd(), newConfigCmd(), newDumpGraphQLCmd(), newVersionCmd(), newIntrospectCmd(), newValidateCmd(), newFeaturesCmd(), newServiceCmd(), newToolsCmd(), newModelsCmd(), newAuthCmd(), newRequestCmd(), newKeysCmd(), newBackendCmd(), pauseCmd, unpauseCmd)
 	return root
 }
 
@@ -1015,6 +1016,16 @@ func serve(ctx context.Context, o serveOpts) error {
 	// Drift checks run on each tool's own cadence. Reads config per pass, so a
 	// reload that changes `check:`/`rebuild:` takes effect without a restart.
 	go toolWatch.Run(jobsCtx)
+
+	// Model update checks: each local model with a `source:` is compared with
+	// its Hugging Face repo twice a day. Reports only; a new pack is never
+	// downloaded unasked (internal/modelwatch).
+	modelWatch := &modelwatch.Watcher{
+		Hub:    modelwatch.NewHF(),
+		Models: func() map[string]config.Model { return px.Config().AllModels() },
+		Alert:  alertNotifier,
+	}
+	go modelWatch.Run(jobsCtx)
 
 	// Expire stale slot reservations (a keyed caller can lease headroom for its
 	// lane; the lease must be renewed or it auto-frees). Stops on shutdown.

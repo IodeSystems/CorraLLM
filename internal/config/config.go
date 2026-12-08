@@ -1390,6 +1390,10 @@ type Model struct {
 	// field rather than a comment.
 	Notes string `yaml:"notes,omitempty"`
 
+	// Source is where this model's weights were downloaded from, for the model
+	// update check (internal/modelwatch). Nil: never checked. See ModelSource.
+	Source *ModelSource `yaml:"source,omitempty"`
+
 	// MaxConcurrent is the model's admission slots (the fairshare capacity
 	// unit). For a local llama-server this mirrors --parallel. Default 1.
 	MaxConcurrent int `yaml:"maxConcurrent,omitempty"`
@@ -3482,6 +3486,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	if err := c.validateTools(); err != nil {
+		return err
+	}
+	if err := c.validateModelSources(); err != nil {
 		return err
 	}
 	return nil
