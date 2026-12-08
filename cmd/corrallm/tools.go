@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"os"
+	"os/user"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -13,6 +17,7 @@ import (
 
 	"github.com/iodesystems/corrallm/internal/agent"
 	"github.com/iodesystems/corrallm/internal/config"
+	"github.com/iodesystems/corrallm/internal/store"
 	"github.com/iodesystems/corrallm/internal/toolchain"
 	"github.com/iodesystems/corrallm/internal/toolchain/recipes"
 )
@@ -30,7 +35,170 @@ func newToolsCmd() *cobra.Command {
 		Short: "Report the tools that run the models (llama.cpp, ninfer) per host",
 	}
 	cmd.AddCommand(newToolsListCmd(), newToolsPreflightCmd(), newToolsBuildCmd(), newToolsBuildsCmd(),
-		newToolsActivateCmd(), newToolsInstallDepsCmd(), newToolsResolveCmd(), newToolsRecipesCmd())
+		newToolsActivateCmd(), newToolsInstallDepsCmd(), newToolsResolveCmd(), newToolsRecipesCmd(),
+		newToolsHoldCmd(), newToolsCancelCmd(), newToolsHoldsCmd())
+	return cmd
+}
+
+// toolsStore opens the daemon's database for the hold subcommands.
+//
+// The hold lives in the store beside tool_build for the same reason the build
+// history does: it has to survive a daemon restart and be visible to a CLI
+// process that is not the daemon. The path is derived the same way `serve`
+// derives it, so the CLI and the daemon cannot disagree about which database
+// a hold was taken in.
+func toolsStore(ctx context.Context) (*store.Store, error) {
+	p := derivePaths(defaultHome(), "", "")
+	return store.Open(ctx, p.db)
+}
+
+// holdWho is who a hold taken from the CLI is attributed to.
+func holdWho() string {
+	who := os.Getenv("USER")
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		who = u.Username
+	}
+	if who == "" {
+		who = "cli"
+	}
+	return "cli (" + who + ")"
+}
+
+// `tools hold` — defer the scheduled swap for a tool until a time.
+//
+// A benchmark run that outlives the daily rebuild slot used to end with half
+// its results on another engine: the swap is correct to happen, but not during
+// a run that compares engines. A hold defers it without switching updates off
+// — the build still happens, the swap waits — and it always expires.
+func newToolsHoldCmd() *cobra.Command {
+	var forDur string
+	var until, reason, host string
+	cmd := &cobra.Command{
+		Use:   "hold <tool>",
+		Short: "Hold a tool's scheduled swap until a time (benchmarks, migrations)",
+		Long: "Takes a hold on a tool: while it stands, the daily scheduled build swaps only\n" +
+			"when it comes due after the hold ends. Manual builds are never held.\n\n" +
+			"A hold always expires — give --for (a duration) or --until (an RFC3339 time).\n" +
+			"--for wins when both are given.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			now := time.Now()
+			var at time.Time
+			if forDur != "" {
+				d, err := time.ParseDuration(forDur)
+				if err != nil {
+					return fmt.Errorf("bad --for %q: %w", forDur, err)
+				}
+				at = now.Add(d)
+			}
+			if until != "" {
+				t, err := time.Parse(time.RFC3339, until)
+				if err != nil {
+					return fmt.Errorf("bad --until %q: %w", until, err)
+				}
+				at = t
+			}
+			if at.IsZero() {
+				return fmt.Errorf("give --for <duration> or --until <RFC3339 time>")
+			}
+			if !at.After(now) {
+				return fmt.Errorf("hold expiry %s is not in the future", at.Format(time.RFC3339))
+			}
+			if strings.TrimSpace(reason) == "" {
+				return fmt.Errorf("give --reason: a hold with no reason is a hold nobody can audit")
+			}
+			ctx := cmd.Context()
+			st, err := toolsStore(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			id, err := st.TakeToolHold(ctx, args[0], host, holdWho(), reason, at)
+			if err != nil {
+				return err
+			}
+			scope := "every host"
+			if host != "" {
+				scope = "host " + host
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "hold %d: %s (%s) held until %s — %s\n",
+				id, args[0], scope, at.Format(time.RFC3339), reason)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&forDur, "for", "", "hold duration, e.g. 20h (wins over --until)")
+	cmd.Flags().StringVar(&until, "until", "", "hold end time, RFC3339, local")
+	cmd.Flags().StringVar(&reason, "reason", "", "why the hold is taken (required)")
+	cmd.Flags().StringVar(&host, "host", "", "scope the hold to one host (default: every host)")
+	return cmd
+}
+
+// `tools cancel` — lift a hold before its time.
+func newToolsCancelCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "cancel <id>",
+		Short: "Lift a standing hold before it expires",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := strconv.ParseInt(args[0], 10, 64)
+			if err != nil {
+				return fmt.Errorf("bad hold id %q: %w", args[0], err)
+			}
+			ctx := cmd.Context()
+			st, err := toolsStore(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			if err := st.CancelToolHold(ctx, id); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "hold %d lifted\n", id)
+			return nil
+		},
+	}
+	return cmd
+}
+
+// `tools holds` — the standing holds.
+func newToolsHoldsCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:     "holds",
+		Aliases: []string{"list"},
+		Short:   "List the standing holds deferring scheduled swaps",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			st, err := toolsStore(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+			holds, err := st.ActiveToolHolds(ctx)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if asJSON {
+				enc := json.NewEncoder(out)
+				enc.SetIndent("", "  ")
+				return enc.Encode(holds)
+			}
+			if len(holds) == 0 {
+				_, _ = fmt.Fprint(out, "no standing holds\n")
+				return nil
+			}
+			w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+			_, _ = fmt.Fprintln(w, "ID\tTOOL\tHOST\tHELD BY\tREASON\tUNTIL")
+			for _, h := range holds {
+				scope := h.Host
+				_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
+					h.ID, h.Tool, scope, h.Holder, h.Reason, h.ExpiresAt.Format(time.RFC3339))
+			}
+			return w.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON")
 	return cmd
 }
 
@@ -87,7 +255,7 @@ func newToolsListCmd() *cobra.Command {
 				enc.SetIndent("", "  ")
 				return enc.Encode(states)
 			}
-			printToolStates(cmd.OutOrStdout(), states)
+			printToolStates(cmd.OutOrStdout(), states, holdsByTool(states, cfg))
 			return nil
 		},
 	}
@@ -96,9 +264,86 @@ func newToolsListCmd() *cobra.Command {
 	return cmd
 }
 
-func printToolStates(w io.Writer, states []toolchain.State) {
+// holdsByTool resolves the standing holds for a list of states over the live
+// store.
+//
+// The hold lives in the store, beside the build history, so that it survives a
+// daemon restart and a CLI process can see what the daemon honours. A listing
+// failure degrades to no HOLD column rather than failing the list: the version
+// and drift facts are the reason most people run `tools list`, and a hold is
+// a request to defer — missing it must not hide them.
+func holdsByTool(states []toolchain.State, cfg *config.Config) map[string]string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, err := toolsStore(ctx)
+	if err != nil {
+		slog.Warn("hold column unavailable", "err", err)
+		return nil
+	}
+	defer func() { _ = st.Close() }()
+	return holdsFor(ctx, st, states, cfg)
+}
+
+// holdsFor resolves the standing holds for a list of states over an open store,
+// keyed by tool@host. The store is a parameter so the rendering can be proved
+// against a fixture store without touching a live one.
+func holdsFor(ctx context.Context, st *store.Store, states []toolchain.State, cfg *config.Config) map[string]string {
+	holds, err := st.ActiveToolHolds(ctx)
+	if err != nil {
+		slog.Warn("hold column unavailable", "err", err)
+		return nil
+	}
+	if len(holds) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(holds))
+	for _, h := range holds {
+		for _, s := range states {
+			if s.Tool != h.Tool {
+				continue
+			}
+			if _, declared := cfg.Tools[s.Tool]; !declared {
+				continue
+			}
+			// A hold names the hosts it stands on: a host-specific one that
+			// box is, and a general one every host declaring the tool. A row
+			// for a host that does not exist is dropped — the listing shows
+			// what stands where, not what was typed. Where both stand, the
+			// host-specific one is the answer for this box.
+			general := h.Host == store.HostEvery
+			if !general && h.Host != s.Host {
+				continue
+			}
+			key := s.Tool + "@" + s.Host
+			if general {
+				if _, specific := out[key]; specific {
+					continue
+				}
+			}
+			out[key] = renderHold(h)
+		}
+	}
+	return out
+}
+
+// renderHold is one hold as the HOLD column shows it: what, who, why, until —
+// the four facts an operator asking "why is the swap waiting" needs.
+func renderHold(h store.ToolHold) string {
+	what := "held"
+	if h.Host != store.HostEvery {
+		what = "held (" + h.Host + ")"
+	}
+	who := h.Holder
+	if who == "" {
+		who = "unknown"
+	}
+	return fmt.Sprintf("%s by %s: %s, until %s",
+		what, who, h.Reason, h.ExpiresAt.Format("2006-01-02 15:04"))
+}
+
+func printToolStates(w io.Writer, states []toolchain.State, holds map[string]string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "TOOL\tHOST\tVERSION\tSOURCE\tDRIFT\tDETAIL")
+	_, _ = fmt.Fprintln(tw, "TOOL\tHOST\tVERSION\tSOURCE\tDRIFT\tHOLD\tDETAIL")
 	for _, s := range states {
 		version, source, drift, detail := "-", "-", "-", ""
 		switch {
@@ -148,7 +393,8 @@ func printToolStates(w io.Writer, states []toolchain.State) {
 		if s.Adopted {
 			detail = "adopted: " + detail
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Tool, s.Host, version, source, drift, detail)
+		hold := holds[s.Tool+"@"+s.Host]
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Tool, s.Host, version, source, drift, hold, detail)
 	}
 	_ = tw.Flush()
 }
@@ -508,6 +754,9 @@ func pickHost(reg *toolchain.Registry, tool, server string) (string, error) {
 	}
 }
 
+// toolNames returns the configured tool names in a stable-ish order for
+// lookups; map iteration order means callers that need sorted output sort
+// themselves.
 func toolNames(cfg *config.Config) []string {
 	var out []string
 	for n := range cfg.Tools {

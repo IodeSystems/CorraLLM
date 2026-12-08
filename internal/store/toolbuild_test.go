@@ -7,6 +7,146 @@ import (
 	"time"
 )
 
+// A hold round-trips with everything an operator needs to see: the tool, the
+// host it was taken for, who took it, why, and when it ends.
+func TestToolHoldRoundTrip(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	until := time.Now().Add(6 * time.Hour).Truncate(time.Millisecond)
+
+	id, err := s.TakeToolHold(ctx, "llama.cpp", "box1", "cli (nthalk)", "dun-vs-pi TB2 run", until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds, err := s.ActiveToolHolds(ctx)
+	if err != nil || len(holds) != 1 {
+		t.Fatalf("holds=%d err=%v", len(holds), err)
+	}
+	got := holds[0]
+	if got.ID != id || got.Tool != "llama.cpp" || got.Host != "box1" {
+		t.Errorf("row = %+v", got)
+	}
+	if got.Holder != "cli (nthalk)" || got.Reason != "dun-vs-pi TB2 run" {
+		t.Errorf("who/why lost: %+v", got)
+	}
+	if !got.ExpiresAt.Equal(until) {
+		t.Errorf("expiry = %v, want %v", got.ExpiresAt, until)
+	}
+}
+
+// A hold always expires: a request with no future end time is the daily update
+// switched off, which is exactly what a hold exists to avoid.
+func TestTakeToolHoldRefusesPastOrZeroExpiry(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	for _, until := range []time.Time{time.Time{}, time.Now().Add(-time.Minute)} {
+		if _, err := s.TakeToolHold(ctx, "llama.cpp", "", "cli", "x", until); err == nil {
+			t.Errorf("expiry %v was accepted", until)
+		}
+	}
+	if _, err := s.TakeToolHold(ctx, "", "", "cli", "x", time.Now().Add(time.Hour)); err == nil {
+		t.Error("a hold with no tool was accepted")
+	}
+	holds, _ := s.ActiveToolHolds(ctx)
+	if len(holds) != 0 {
+		t.Errorf("refused holds were stored: %+v", holds)
+	}
+}
+
+// An expired hold is not standing. Reading the holds sweeps it, so neither the
+// listing nor a per-tool lookup can return a hold whose time is past.
+func TestExpiredHoldIsNotStanding(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	if _, err := s.TakeToolHold(ctx, "llama.cpp", "box1", "cli", "ran late",
+		time.Now().Add(50*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(120 * time.Millisecond)
+
+	holds, err := s.ActiveToolHolds(ctx)
+	if err != nil || len(holds) != 0 {
+		t.Fatalf("expired hold listed: %d (%v)", len(holds), err)
+	}
+	if _, standing, err := s.ToolHoldStanding(ctx, "llama.cpp", "box1"); err != nil || standing {
+		t.Errorf("expired hold reported standing: %v (%v)", standing, err)
+	}
+}
+
+// A host-specific hold wins over a general one for that host; a different host
+// sees the general one.
+func TestToolHoldStandingPrefersHostSpecific(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	until := time.Now().Add(time.Hour)
+	if _, err := s.TakeToolHold(ctx, "llama.cpp", "", "cli", "all boxes", until); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeToolHold(ctx, "llama.cpp", "box1", "cli", "bench on box1", until); err != nil {
+		t.Fatal(err)
+	}
+
+	got, standing, err := s.ToolHoldStanding(ctx, "llama.cpp", "box1")
+	if err != nil || !standing {
+		t.Fatalf("standing=%v err=%v", standing, err)
+	}
+	if got.Reason != "bench on box1" {
+		t.Errorf("host-specific hold lost: %+v", got)
+	}
+	got, standing, _ = s.ToolHoldStanding(ctx, "llama.cpp", "box2")
+	if !standing || got.Reason != "all boxes" {
+		t.Errorf("general hold not seen from box2: %+v standing=%v", got, standing)
+	}
+	if _, standing, _ = s.ToolHoldStanding(ctx, "ninfer", "box1"); standing {
+		t.Error("a hold on another tool was reported")
+	}
+}
+
+// A general hold — one taken with no host — stands on every host, and is stored
+// so: the stored scope is never the empty string, because the listing prints it
+// in a table cell.
+func TestGeneralHoldIsStoredAsHostEvery(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	until := time.Now().Add(time.Hour)
+	if _, err := s.TakeToolHold(ctx, "llama.cpp", "", "cli", "dun-vs-pi TB2", until); err != nil {
+		t.Fatal(err)
+	}
+	holds, err := s.ActiveToolHolds(ctx)
+	if err != nil || len(holds) != 1 {
+		t.Fatalf("holds=%d err=%v", len(holds), err)
+	}
+	if holds[0].Host != HostEvery {
+		t.Errorf("general hold scope = %q, want %q", holds[0].Host, HostEvery)
+	}
+	for _, host := range []string{"box1", "box2", ""} {
+		got, standing, err := s.ToolHoldStanding(ctx, "llama.cpp", host)
+		if err != nil || !standing || got.ID != holds[0].ID {
+			t.Errorf("host %q: standing=%v err=%v", host, standing, err)
+		}
+	}
+}
+
+// Cancelling names the row by id and only that row.
+func TestCancelToolHold(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	until := time.Now().Add(time.Hour)
+	id, _ := s.TakeToolHold(ctx, "llama.cpp", "", "cli", "x", until)
+	other, _ := s.TakeToolHold(ctx, "ninfer", "", "cli", "y", until)
+
+	if err := s.CancelToolHold(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CancelToolHold(ctx, id); err == nil {
+		t.Error("cancelling a hold twice did not say so")
+	}
+	holds, _ := s.ActiveToolHolds(ctx)
+	if len(holds) != 1 || holds[0].ID != other {
+		t.Errorf("after cancel: %+v", holds)
+	}
+}
+
 // openTestStore is an in-memory store, matching what the rest of this package's
 // tests do inline.
 func openTestStore(t *testing.T) *Store {
@@ -170,3 +310,8 @@ func TestToolBuildRecordsItsRunner(t *testing.T) {
 		t.Errorf("runner = %q", rows[0].Runner)
 	}
 }
+
+// The hold tests in this file exercise the standing-hold API in toolbuild.go
+// that the CLI and the watcher share: a hold must always expire, a general
+// hold must be distinguishable from a host-specific one, and an expired row
+// must never be reported as standing.
