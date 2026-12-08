@@ -734,6 +734,9 @@ func (p *Proxy) Mount(mux interface {
 	for _, pre := range []string{"/v1", ""} {
 		mux.Handle(pre+"/tokenize", http.HandlerFunc(p.handleTokenize))
 		mux.Handle(pre+"/detokenize", http.HandlerFunc(p.handleDetokenize))
+		// /v1/props?model=: the backend's llama-server /props (props.go). Also
+		// at the root, where llama-server has it (ahead of the web UI's "/*").
+		mux.Handle(pre+"/props", http.HandlerFunc(p.handleProps))
 	}
 	// /v1/capabilities is a public, self-describing manifest (endpoints + models by
 	// capability + lanes + examples) — point an LLM/client at it to build a
@@ -3662,6 +3665,7 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			jsonExample("/v1/messages", map[string]any{"model": chatM, "max_tokens": 256, "messages": []map[string]string{{"role": "user", "content": "Hello"}}})},
 		{"/v1/tokenize", "POST", "meta", txt, nil, "Count and list the tokens of a prompt. vLLM shape {model, prompt | messages} → {count, max_model_len, tokens}; messages are rendered through the model's chat template first. llama.cpp shape {model, content} → llama.cpp's reply. A local model answers from its own tokenizer and is loaded if needed; a remote model gets an estimate (characters/4) marked \"estimated\": true, with no token ids. POST /v1/detokenize {model, tokens} → {prompt, content} (local models only). A lane is refused: name one model.", nil, false,
 			jsonExample("/v1/tokenize", map[string]any{"model": chatM, "messages": []map[string]string{{"role": "user", "content": "Hello"}}})},
+		{"/v1/props", "GET", "meta", nil, nil, "GET /v1/props?model=<id> (also /props?model=<id>): the model's backend's llama-server /props, unchanged — chat_template, default_generation_settings.n_ctx, total_slots and the rest. The key must reach the model (403 otherwise); a lane is refused (name one model); a local model is loaded if needed; a remote provider or a backend without /props gets a JSON 404.", nil, false, nil},
 		{"/v1/models", "GET", "meta", nil, nil, "OpenAI model catalog enriched with corrallm metadata (state, modality, types, context length).", nil, false,
 			map[string]any{"curl": fmt.Sprintf("curl -sS %s/v1/models", base)}},
 		{"/v1/capabilities", "GET", "meta", nil, nil, "This manifest.", nil, false,
@@ -3787,6 +3791,7 @@ var routeContentTypes = func() map[string]struct{ in, out []string } {
 		"/v1/embeddings":           {[]string{js}, []string{js}},
 		"/v1/rerank":               {[]string{js}, []string{js}},
 		"/v1/tokenize":             {[]string{js}, []string{js}},
+		"/v1/props":                {nil, []string{js}},
 		"/v1/audio/transcriptions": {[]string{mp}, []string{js, "text/plain", "text/vtt", "application/x-subrip", sse}},
 		"/v1/audio/translations":   {[]string{mp}, []string{js, "text/plain", "text/vtt", "application/x-subrip", sse}},
 		"/v1/audio/speech":         {[]string{js}, []string{"audio/*"}},

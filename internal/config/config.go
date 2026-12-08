@@ -663,7 +663,7 @@ var BuiltinRoutes = []string{
 	"/v1/audio/transcriptions", "/v1/audio/translations", "/v1/audio/speech",
 	"/v1/images/generations", "/v1/images/segmentations",
 	"/v1/realtime", "/v1/models", "/v1/messages/count_tokens", "/v1/messages",
-	"/v1/tokenize", "/v1/detokenize", "/v1/capabilities", "/v1/reservations",
+	"/v1/tokenize", "/v1/detokenize", "/v1/props", "/v1/capabilities", "/v1/reservations",
 	"/v1/keys", "/v1/keys/report", "/v1/access-requests",
 }
 
