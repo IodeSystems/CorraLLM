@@ -25,7 +25,7 @@ func TestNamesExcludesTheSharedLibrary(t *testing.T) {
 }
 
 func TestTheShippedToolsHaveRecipes(t *testing.T) {
-	for _, want := range []string{"llama.cpp", "ninfer", "stable-diffusion.cpp", "nemo-speech.cpp"} {
+	for _, want := range []string{"llama.cpp", "ninfer", "stable-diffusion.cpp", "nemo-speech.cpp", "basalt"} {
 		if !Has(want) {
 			t.Errorf("no recipe for %q (have: %v)", want, Names())
 		}
@@ -556,6 +556,80 @@ func TestLlamaCppFaAllQuantsComesFromTheEnvironment(t *testing.T) {
 		}
 		if string(out) != tc.want {
 			t.Errorf("GGML_CUDA_FA_ALL_QUANTS=%q: got %q, want %q", tc.env, out, tc.want)
+		}
+	}
+}
+
+// basalt's install is a TREE: `basalt serve` runs <dir above the binary>/.venv's
+// python on <that dir>/serve, so the binary sits one level down (bin/basalt)
+// and the probe must find it there. --version prints only the release, so the
+// commit has to come from the stamp.
+func TestBasaltProbesTheNestedBinaryAndTakesItsCommitFromTheStamp(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash; the recipes are bash and cannot be exercised here")
+	}
+	dir := t.TempDir()
+	if err := Extract(dir); err != nil {
+		t.Fatal(err)
+	}
+	prefix := t.TempDir()
+	bindir := filepath.Join(prefix, "bin")
+	if err := os.MkdirAll(filepath.Join(bindir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bindir, "bin", "basalt"),
+		[]byte("#!/bin/sh\necho 'v0.6.2'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const head = "0d9a63cd4ec3fa8c1c736b763999de7c734e93f8"
+	if err := os.WriteFile(filepath.Join(bindir, ".corrallm-stamp"),
+		[]byte("head="+head+" patches=none models=qwen4exp"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(dir, "basalt.sh"), "probe")
+	cmd.Env = append(os.Environ(), "TOOL_NAME=basalt", "TOOL_PREFIX="+prefix, "TOOL_BIN=", "TOOL_INSTALLED_AT=")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	var got struct {
+		Present bool   `json:"present"`
+		Version string `json:"version"`
+		Commit  string `json:"commit"`
+		Source  string `json:"source"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("probe printed unparseable JSON %q: %v", out, err)
+	}
+	if !got.Present {
+		t.Fatalf("probe did not find bin/basalt under the install dir: %s", out)
+	}
+	if got.Version != "v0.6.2" || got.Source != "binary" {
+		t.Errorf("version = %q (source %q), want v0.6.2 from the binary", got.Version, got.Source)
+	}
+	if got.Commit != head {
+		t.Errorf("commit = %q, want %q — the stamp is the only source of it", got.Commit, head)
+	}
+}
+
+// What a basalt build has to carry beyond its binaries, checked against the
+// script: each omission builds fine and then fails at the first spawn.
+func TestBasaltBuildShipsTheServerTreeAndItsVenv(t *testing.T) {
+	b, err := Script("basalt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, want := range []struct{ needle, why string }{
+		{`for d in serve tools data assets`, "the build does not ship serve/ and tools/ — `basalt serve` runs python -m serve.server from the install dir, and serve imports tokenizer/model_file from tools/"},
+		{"venv --relocatable", "the venv is not relocatable — it is built in the stage and copied into builds/<id>, so absolute paths would point at a deleted stage"},
+		{`"$stage/.venv"`, "the venv is not inside the installed tree — basalt's launcher looks for <root>/.venv/bin/python and otherwise falls back to a python3 without numpy"},
+		{"-DBASALT_MODELS=", "the build does not pass BASALT_MODELS — upstream's CMakeLists requires it"},
+		{"models=$models", "BASALT_MODELS is not in the stamp — a changed model set would skip a rebuild it needs"},
+		{"-DCUDAToolkit_ROOT=", "the build does not pin CUDAToolkit_ROOT — a distro CUDA 12 in /usr/lib would supply cuBLAS"},
+	} {
+		if !strings.Contains(src, want.needle) {
+			t.Error(want.why)
 		}
 	}
 }
