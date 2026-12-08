@@ -111,6 +111,25 @@ type BuildLookup interface {
 	LastBuild(ctx context.Context, tool, host string) (BuildRecord, bool, error)
 }
 
+// ToolHold is a standing hold on a tool: a request from whoever needs the
+// engine to stay put — a benchmark driver, an operator — that the scheduled
+// swap wait until it ends. A hold always ends on its own; ExpiresAt is when.
+type ToolHold struct {
+	Holder    string
+	Reason    string
+	ExpiresAt time.Time
+}
+
+// HoldLookup answers whether a hold stands on a tool on a host. It is a
+// dependency of the Watcher, not of the Builder, so it is a field on the
+// watcher rather than part of BuildHistory: nil means holds are not in play
+// and the scheduled swap proceeds as it always has. internal/toolchain does
+// not import internal/store — internal/api carries the adapter, the same way
+// it carries BuildHistoryStore.
+type HoldLookup interface {
+	ToolHoldStanding(ctx context.Context, tool, host string) (ToolHold, bool, error)
+}
+
 // LastBuild is the newest build of tool on host: from the store when it can
 // answer, else this process's last job.
 func (b *Builder) LastBuild(ctx context.Context, tool, host string) (BuildRecord, bool) {

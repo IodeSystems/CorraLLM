@@ -745,6 +745,10 @@ func serve(ctx context.Context, o serveOpts) error {
 	toolWatch := &toolchain.Watcher{Reg: toolReg, Builder: toolBuilds}
 	if st != nil {
 		toolBuilds.History = api.BuildHistoryStore{S: st}
+		// A hold — taken by `corrallm tools hold`, by a benchmark driver, or by
+		// an API client — defers the scheduled swap while it stands. Without a
+		// store there are no holds, and the daily slot swaps as it always has.
+		toolWatch.Holds = api.HoldStore{S: st}
 		// A build is a child of this process, so a restart kills it. A row left
 		// saying "running" would be a lie that never resolves and a spinner in
 		// the UI for a build that died days ago.

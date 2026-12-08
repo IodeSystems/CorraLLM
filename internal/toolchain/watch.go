@@ -37,6 +37,10 @@ type Watcher struct {
 	Tick time.Duration
 	// Now is injectable so a test can drive a 6h cadence without waiting 6h.
 	Now func() time.Time
+	// Holds answers whether a standing hold defers the swap. Nil means holds
+	// are not in play — the daily slot swaps as it always has. A hold is how a
+	// benchmark driver keeps an engine from changing under a run it measures.
+	Holds HoldLookup
 
 	mu    sync.Mutex
 	last  map[string]time.Time // tool -> when it was last checked
@@ -249,16 +253,26 @@ func (w *Watcher) report(ctx context.Context, name string, t config.Tool, st Sta
 	slog.Warn("scheduled rebuild STARTED", "tool", name, "host", st.Host, "job", j.ID)
 }
 
-// mayBuild applies the two limits on a scheduled build: the daily slot
-// (rebuildAt) and the hold on a commit that was already rolled back.
+// mayBuild applies the three limits on a scheduled build: a standing hold on
+// the tool, the daily slot (rebuildAt), and the hold on a commit that was
+// already rolled back.
 //
-// The hold applies with or without a slot. Without it, a commit that failed
-// the benchmark is rebuilt, benchmarked and rolled back again at every check
-// until upstream moves — each round a ~2.5 min production pause for a known
-// answer. It lifts by itself when upstream moves past that commit; a manual
-// build is never held.
+// The rollback hold applies with or without a slot. Without it, a commit that
+// failed the benchmark is rebuilt, benchmarked and rolled back again at every
+// check until upstream moves — each round a ~2.5 min production pause for a
+// known answer. It lifts by itself when upstream moves past that commit; a
+// manual build is never held.
 func (w *Watcher) mayBuild(ctx context.Context, name string, t config.Tool, st State) bool {
 	now := w.now()
+	// A standing hold comes first because it overrides every reason to build.
+	// 2026-12-06: the 04:10 slot swapped basalt mid-benchmark, so a 20 h
+	// benchmark's results split at the swap and comparisons across it were
+	// confounded. Deferring costs nothing the next slot cannot recover: the
+	// build is not started, no slot is taken and no history row is written, so
+	// the following slot's swap runs as soon as the hold ends.
+	if w.heldBy(ctx, name, st.Host, now) {
+		return false
+	}
 	last, found := w.Builder.LastBuild(ctx, name, st.Host)
 	if slot, ok := config.RebuildSlot(t, now); ok {
 		next := slot.AddDate(0, 0, 1)
@@ -299,6 +313,35 @@ func sameCommit(a, b string) bool {
 		a, b = b, a
 	}
 	return strings.HasPrefix(b, a)
+}
+
+// heldBy reports a standing hold on the tool: somebody has asked for the
+// engine to stay put, and the ask has not expired.
+//
+// The expiry is judged against w.now() rather than trusted from the lookup.
+// The store sweeps expired rows with the real clock, and this daemon may read
+// one whose expiry passed a moment ago (or whose row is judged by a clock of
+// its own in a test) — a hold that has ended must not keep deferring a slot.
+// A hold we cannot READ is not a hold: refusing to build on a store error
+// would turn a database hiccup into a silently stopped update channel, so the
+// swap proceeds and the failure is logged.
+func (w *Watcher) heldBy(ctx context.Context, tool, host string, now time.Time) bool {
+	if w.Holds == nil {
+		return false
+	}
+	h, standing, err := w.Holds.ToolHoldStanding(ctx, tool, host)
+	if err != nil {
+		slog.Warn("could not read the tool hold; building as if none stood",
+			"tool", tool, "host", host, "err", err)
+		return false
+	}
+	if !standing || !h.ExpiresAt.After(now) {
+		return false
+	}
+	slog.Info("HELD: a hold stands on the tool; the scheduled swap waits for it to end",
+		"tool", tool, "host", host, "heldBy", h.Holder, "reason", h.Reason,
+		"until", h.ExpiresAt.Format(time.RFC3339))
+	return true
 }
 
 // slotTaken and takeSlot remember, in this process, which daily slot already
