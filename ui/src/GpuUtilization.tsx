@@ -46,6 +46,9 @@ const GpuUtilDoc = graphql(/* GraphQL */ `
           models
           busyPct
           busy
+          serving
+          servingPeak
+          slots
           ttftN
           queueMs
           loadMs
@@ -133,7 +136,7 @@ export function GpuUtilizationPanel() {
     <Panel
       title="GPU utilization"
       subtitle="Last 24 hours, 15-minute buckets"
-      help="Busy: at least one request being served on the GPU; waiting in the queue or for a load is not busy. First token: streamed requests only, split into waiting in corrallm's queue, waiting for a cold model load, and active prompt processing up to the first byte."
+      help="Busy: at least one request being served on the GPU; waiting in the queue or for a load is not busy. Serving: how many requests were in flight (mean and peak per 15 minutes) against the admission slots of the models loaded on the card (each running model's maxConcurrent). First token: streamed requests only, split into waiting in corrallm's queue, waiting for a cold model load, and active prompt processing up to the first byte."
       dense
     >
       {isLoading ? (
@@ -180,6 +183,18 @@ export function GpuUtilizationPanel() {
                   fmt={(v) => `${Math.round(v)}%`}
                   buckets={buckets}
                 />
+                {p.slots.some((v) => Number(v) > 0) && (
+                  <MetricChart
+                    title="Serving (requests in flight; top line = slots loaded)"
+                    series={[
+                      { key: 'slots loaded', color: C.textMuted, values: p.slots.map(Number) },
+                      { key: 'peak in flight', color: seriesColor(1), values: p.servingPeak.map(Number) },
+                      { key: 'mean in flight', color: seriesColor(0), values: p.serving },
+                    ]}
+                    fmt={(v) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))}
+                    buckets={buckets}
+                  />
+                )}
                 {m && (
                   <MacdChart
                     title="Busy trend (percentage points)"

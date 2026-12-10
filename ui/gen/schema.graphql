@@ -2962,6 +2962,12 @@ type corrallm_PoolUtilization {
   requests: [Long!]!
   """Box the pool is on."""
   server: String!
+  """Per bucket: mean requests in flight on this pool (time-weighted)."""
+  serving: [Float!]!
+  """Per bucket: most requests in flight at once."""
+  servingPeak: [Long!]!
+  """Per bucket: most admission slots loaded at once — the maxConcurrent of each model whose backend was running on this pool."""
+  slots: [Long!]!
   """Streamed requests with a first-token figure in the window."""
   ttftCount: Long!
   """Window 90th percentile of total time to first token (queue + load + active), ms."""

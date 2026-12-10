@@ -29,8 +29,19 @@ func TestGPUUtilization(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// big (4 slots) loaded the whole hour; small (1 slot, the default) only
+	// from now-55s; a lease, not a configured model, adds nothing.
+	for _, e := range []store.BackendEvent{
+		{TS: now - 2*3600_000, Model: "big", Server: "box1", Instance: "b1", Kind: "start", OK: true},
+		{TS: now - 55_000, Model: "small", Server: "box1", Instance: "s1", Kind: "start", OK: true},
+		{TS: now - 55_000, Model: "lease:x", Server: "box1", Instance: "l1", Kind: "start", OK: true},
+	} {
+		if err := st.InsertBackendEvent(e); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cfg := &config.Config{Models: map[string]config.Model{
-		"big":    {Server: "box1", Pool: "gpu0", Cmd: "x"},
+		"big":    {Server: "box1", Pool: "gpu0", Cmd: "x", MaxConcurrent: 4},
 		"small":  {Server: "box1", Pool: "gpu0", Cmd: "x"},
 		"remote": {},
 	}}
@@ -52,6 +63,14 @@ func TestGPUUtilization(t *testing.T) {
 	}
 	if busy <= 0 {
 		t.Errorf("no busy share: %v", p.Busy)
+	}
+	var peakServing, slots int64
+	for i := range p.Slots {
+		peakServing = max(peakServing, p.ServingPeak[i])
+		slots = max(slots, p.Slots[i])
+	}
+	if peakServing != 2 || slots != 5 {
+		t.Errorf("serving peak %d slots %d, want 2 in flight of 5 loaded", peakServing, slots)
 	}
 	if p.TTFTCount != 2 || p.QueueMSAvg != 5_000 || p.ActiveMSAvg != 1_500 {
 		t.Errorf("ttft count %d queue %v active %v, want 2 / 5000 / 1500", p.TTFTCount, p.QueueMSAvg, p.ActiveMSAvg)

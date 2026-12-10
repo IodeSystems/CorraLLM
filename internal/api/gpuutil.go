@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -27,10 +28,15 @@ type PoolUtilization struct {
 	// Per bucket, aligned to GPUUtilizationOutput.Buckets.
 	Busy     []float64 `json:"busy" doc:"Per bucket: share of the bucket at least one request was being served, 0..1."`
 	Requests []int64   `json:"requests" doc:"Per bucket: served requests that ENDED in the bucket."`
-	TTFTN    []int64   `json:"ttftN" doc:"Per bucket: streamed requests whose first byte fell in the bucket — what the ttft* means are over."`
-	QueueMS  []float64 `json:"queueMs" doc:"Per bucket: mean time in corrallm's queue before admission, ms."`
-	LoadMS   []float64 `json:"loadMs" doc:"Per bucket: mean time waiting for a cold model load, ms."`
-	ActiveMS []float64 `json:"activeMs" doc:"Per bucket: mean active time to first token (prompt processing, after queue and load), ms."`
+	// SERVING: busy says at least one request was in flight; these say how
+	// many, against how many the models loaded on the card could take at once.
+	Serving     []float64 `json:"serving" doc:"Per bucket: mean requests in flight on this pool (time-weighted)."`
+	ServingPeak []int64   `json:"servingPeak" doc:"Per bucket: most requests in flight at once."`
+	Slots       []int64   `json:"slots" doc:"Per bucket: most admission slots loaded at once — the maxConcurrent of each model whose backend was running on this pool."`
+	TTFTN       []int64   `json:"ttftN" doc:"Per bucket: streamed requests whose first byte fell in the bucket — what the ttft* means are over."`
+	QueueMS     []float64 `json:"queueMs" doc:"Per bucket: mean time in corrallm's queue before admission, ms."`
+	LoadMS      []float64 `json:"loadMs" doc:"Per bucket: mean time waiting for a cold model load, ms."`
+	ActiveMS    []float64 `json:"activeMs" doc:"Per bucket: mean active time to first token (prompt processing, after queue and load), ms."`
 	// Window totals over the same streamed requests.
 	TTFTCount   int64   `json:"ttftCount" doc:"Streamed requests with a first-token figure in the window."`
 	QueueMSAvg  float64 `json:"queueMsAvg" doc:"Window mean queue time, ms."`
@@ -123,10 +129,32 @@ func (h *Handlers) GPUUtilization(_ context.Context, in *GPUUtilizationInput) (*
 			byPool[k] = nil
 		}
 	}
+	events, err := h.Store.BackendEvents("", 0, to+1)
+	if err != nil {
+		return nil, err
+	}
+	slotsBy := residentSlotsByPool(h.config(), store.Residents(events, now))
+	for k, lv := range slotsBy {
+		// A model loaded and idle still gets a row: its slots stood empty.
+		inWindow := false
+		for _, l := range lv {
+			inWindow = inWindow || (l.EndMS > start && l.StartMS < to)
+		}
+		if _, ok := byPool[k]; !ok && inWindow {
+			byPool[k] = nil
+		}
+	}
 	for k, sps := range byPool {
 		frac, busyMS := store.BusyFractions(sps, start, bucketMS, n, now)
+		inFlight := make([]store.Level, 0, len(sps))
+		for _, sp := range sps {
+			inFlight = append(inFlight, store.Level{StartMS: sp.StartMS, EndMS: sp.EndMS, Weight: 1})
+		}
+		serving, servingPeak := store.Levels(inFlight, start, bucketMS, n, now)
+		_, slots := store.Levels(slotsBy[k], start, bucketMS, n, now)
 		p := PoolUtilization{
 			Server: k.server, Pool: k.pool, Busy: frac, Compute: make([]ComputeBucket, n),
+			Serving: serving, ServingPeak: toInts(servingPeak), Slots: toInts(slots),
 			Requests: make([]int64, n), TTFTN: make([]int64, n),
 			QueueMS: make([]float64, n), LoadMS: make([]float64, n), ActiveMS: make([]float64, n),
 		}
@@ -203,6 +231,47 @@ func rankP90P99(v []int64) (p90, p99 int64) {
 }
 
 type poolKey struct{ server, pool string }
+
+func toInts(v []float64) []int64 {
+	out := make([]int64, len(v))
+	for i, x := range v {
+		out[i] = int64(math.Round(x))
+	}
+	return out
+}
+
+// residentSlotsByPool turns backend lives into each pool's admission slots over
+// time: a running backend holds its placement's maxConcurrent (1 when unset) on
+// the pool that placement names. Backends of models no longer configured, or
+// on no pool (leases, pure proxies), are left out.
+func residentSlotsByPool(cfg *config.Config, rs []store.Resident) map[poolKey][]store.Level {
+	out := map[poolKey][]store.Level{}
+	if cfg == nil {
+		return out
+	}
+	for _, r := range rs {
+		m, ok := cfg.Models[r.Model]
+		if !ok {
+			continue
+		}
+		for _, pl := range m.PlacementList() {
+			if pl.Server != r.Server || pl.Pool == "" {
+				continue
+			}
+			slots := pl.MaxConcurrent
+			if slots <= 0 {
+				slots = m.MaxConcurrent
+			}
+			if slots <= 0 {
+				slots = 1
+			}
+			k := poolKey{pl.Server, pl.Pool}
+			out[k] = append(out[k], store.Level{StartMS: r.StartMS, EndMS: r.EndMS, Weight: float64(slots)})
+			break
+		}
+	}
+	return out
+}
 
 // spansByPool groups service spans by the GPU pool that served them: the pool
 // of the placement that served the request, or the model's only placement for
