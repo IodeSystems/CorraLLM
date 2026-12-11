@@ -75,4 +75,22 @@ func TestGPUUtilization(t *testing.T) {
 	if p.TTFTCount != 2 || p.QueueMSAvg != 5_000 || p.ActiveMSAvg != 1_500 {
 		t.Errorf("ttft count %d queue %v active %v, want 2 / 5000 / 1500", p.TTFTCount, p.QueueMSAvg, p.ActiveMSAvg)
 	}
+	// Per model: big has 4 slots, one request held one, one waited 10 s;
+	// small has 1 slot and one request; remote has no pool and no row.
+	byModel := map[string]ModelSlotUsage{}
+	for _, u := range out.Body.SlotUsage {
+		byModel[u.Model] = u
+	}
+	if len(byModel) != 2 {
+		t.Fatalf("slot usage %+v, want big and small only", out.Body.SlotUsage)
+	}
+	if b := byModel["big"]; b.SlotsMax != 4 || b.PeakServing != 1 || b.PeakWaiting != 1 || b.ServingMean <= 0 {
+		t.Errorf("big %+v, want 4 slots, peak 1 serving, peak 1 waiting", b)
+	}
+	if s := byModel["small"]; s.SlotsMax != 1 || s.PeakServing != 1 || s.PeakWaiting != 0 {
+		t.Errorf("small %+v, want 1 slot, peak 1 serving, none waiting", s)
+	}
+	if out.Body.SlotUsage[0].Model != "big" {
+		t.Errorf("busiest first: %s", out.Body.SlotUsage[0].Model)
+	}
 }

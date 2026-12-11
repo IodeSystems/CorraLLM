@@ -18,7 +18,7 @@ import {
 } from '@mui/material'
 import { graphql } from '@/gql'
 import { gqlClient } from '@/gqlClient'
-import { Panel } from '@/Panel'
+import { Panel, Stat } from '@/Panel'
 import { MetricChart } from '@/Charts'
 import { TimeWindowPicker, windowKey, windowPhrase, windowVars, type TimeWindow } from '@/TimeWindow'
 import { fmtInt, fmtKwh, fmtUSD } from '@/format'
@@ -129,6 +129,18 @@ const UtilDoc = graphql(/* GraphQL */ `
             low
           }
         }
+        slotUsage {
+          model
+          slots
+          serving
+          servingPeak
+          waiting
+          waitingPeak
+          slotsMax
+          servingMean
+          peakServing
+          peakWaiting
+        }
       }
     }
   }
@@ -201,7 +213,6 @@ function bucketMinutesFor(w: TimeWindow): string {
 }
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
-const tps = (n: number) => (n > 0 ? `${Math.round(n).toLocaleString()} tok/s` : '—')
 // Token totals: 1.2M, not 1,234,567 — the column header carries the unit.
 function tokSum(n: number): ReactNode {
   if (n <= 0) return '—'
@@ -211,7 +222,9 @@ function tokSum(n: number): ReactNode {
 // One decimal under 100 so a quiet minute does not read as 0 tok/s.
 const tps1 = (n: number) => (n <= 0 ? '0 tok/s' : n < 100 ? `${n.toFixed(1)} tok/s` : `${Math.round(n).toLocaleString()} tok/s`)
 const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
-const toks = (n: number) => (n > 0 ? `${Math.round(n).toLocaleString()} tok` : '—')
+// Table cells carry no unit: the column head says it once.
+const n0 = (n: number) => (n > 0 ? Math.round(n).toLocaleString() : '—')
+const n1 = (n: number) => (n <= 0 ? '0' : n < 100 ? n.toFixed(1) : Math.round(n).toLocaleString())
 
 function fmtDur(sec: number): string {
   if (sec <= 0) return '—'
@@ -363,16 +376,22 @@ function rowLabel(r: Row, g: GroupBy): string {
 
 /** Head cell with the unit under the name, so no number on the page is bare. */
 function Head({ name, unit, hint }: { name: string; unit: string; hint?: string }) {
+  // The unit wraps under the name rather than setting the column's width: a
+  // nine-column table of one-line units ran wider than the page and scrolled.
   const body = (
-    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-      <span>{name}</span>
-      <Typography component="span" variant="caption" sx={{ color: C.textFaint, lineHeight: 1.2 }}>
+    <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', maxWidth: 120 }}>
+      <Box component="span" sx={{ whiteSpace: 'normal', textAlign: 'right' }}>{name}</Box>
+      <Typography
+        component="span"
+        variant="caption"
+        sx={{ color: C.textFaint, lineHeight: 1.2, textAlign: 'right', whiteSpace: 'normal', minWidth: 84, textTransform: 'none', letterSpacing: 0, fontWeight: 400, fontSize: 11 }}
+      >
         {unit}
       </Typography>
     </Box>
   )
   return (
-    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+    <TableCell align="right" sx={{ verticalAlign: 'bottom' }}>
       {hint ? <Tooltip title={hint}>{body}</Tooltip> : body}
     </TableCell>
   )
@@ -386,14 +405,55 @@ function Num({ children, muted }: { children: ReactNode; muted?: boolean }) {
   )
 }
 
+/** A cell's second figure (a tail, a unit), on its own line under the first. */
+function Sub({ children }: { children: ReactNode }) {
+  return (
+    <Typography component="span" variant="caption" sx={{ display: 'block', color: C.textMuted, lineHeight: 1.2 }}>
+      {children}
+    </Typography>
+  )
+}
+
+/**
+ * Every table on this page: the header stays on screen down a long split
+ * (key × model runs to dozens of rows), and the first column stays put when a
+ * narrow window still has to scroll sideways, so a row never loses its name.
+ */
+function DataTable({ head, children }: { head: ReactNode; children: ReactNode }) {
+  return (
+    <TableContainer sx={{ maxHeight: '70vh' }}>
+      <Table
+        size="small"
+        stickyHeader
+        sx={{
+          '& td:first-of-type, & th:first-of-type': {
+            position: 'sticky',
+            left: 0,
+            bgcolor: C.surface,
+            zIndex: 1,
+            borderRight: `1px solid ${C.border}`,
+          },
+          '& td, & th': { px: 1 },
+          '& thead th': { bgcolor: C.surface },
+          '& thead th:first-of-type': { zIndex: 3 },
+          '& tbody tr.MuiTableRow-hover:hover td:first-of-type': { bgcolor: C.raised },
+        }}
+      >
+        <TableHead>{head}</TableHead>
+        <TableBody>{children}</TableBody>
+      </Table>
+    </TableContainer>
+  )
+}
+
 function avgP(avg: number, p: number, n: number, f: (x: number) => string, tail = 'p90') {
   if (n <= 0) return '—'
   return (
     <>
       {f(avg)}
-      <Typography component="span" variant="caption" sx={{ color: C.textMuted, ml: 0.75 }}>
+      <Sub>
         {tail} {f(p)}
-      </Typography>
+      </Sub>
     </>
   )
 }
@@ -418,51 +478,48 @@ function MetricsTable({
       onClick={isTotal || groupBy === 'none' ? undefined : () => onPick(r)}
       sx={{ cursor: isTotal || groupBy === 'none' ? undefined : 'pointer', ...(isTotal ? { '& td': { fontWeight: 600, borderTop: `2px solid ${C.border}` } } : {}) }}
     >
-      <TableCell sx={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <TableCell sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {isTotal ? 'Total' : rowLabel(r, groupBy)}
       </TableCell>
       <Num>{fmtInt(r.requests)}</Num>
       <Num muted={r.cacheReports === 0}>{r.cacheReports > 0 ? pct(r.cacheHitRate) : 'not reported'}</Num>
-      <Num>{r.prefillN > 0 ? tps(r.prefillFusedTps) : '—'}</Num>
-      <Num>{r.prefillN > 0 ? tps(r.prefillRawTps) : '—'}</Num>
-      <Num>{windowSec > 0 && r.completionTokens > 0 ? tps1(r.completionTokens / windowSec) : '—'}</Num>
-      <Num muted>{avgP(r.tgAvg, r.tgP10, r.tgN, tps, 'p10')}</Num>
+      <Num>{r.prefillN > 0 ? n0(r.prefillFusedTps) : '—'}</Num>
+      <Num>{r.prefillN > 0 ? n0(r.prefillRawTps) : '—'}</Num>
+      <Num>{windowSec > 0 && r.completionTokens > 0 ? n1(r.completionTokens / windowSec) : '—'}</Num>
+      <Num muted>{avgP(r.tgAvg, r.tgP10, r.tgN, n0, 'p10')}</Num>
       <Num>{avgP(r.turnsAvg, r.turnsP90, r.ctxSessions, (x) => x.toFixed(1))}</Num>
-      <Num>{avgP(r.ctxRequestAvg, r.ctxRequestP90, r.ctxRequests, toks)}</Num>
-      <Num>{avgP(r.ctxTailAvg, r.ctxTailP90, r.ctxSessions, toks)}</Num>
+      <Num>{avgP(r.ctxRequestAvg, r.ctxRequestP90, r.ctxRequests, n0)}</Num>
+      <Num>{avgP(r.ctxTailAvg, r.ctxTailP90, r.ctxSessions, n0)}</Num>
     </TableRow>
   )
   return (
-    <TableContainer>
-      <Table size="small">
-        <TableHead>
+    <DataTable
+      head={
           <TableRow>
             <TableCell>{GROUPS.find((g) => g.v === groupBy)?.label ?? ''}</TableCell>
             <Head name="Requests" unit="count" />
-            <Head name="Cache hit" unit="% of prompt tokens" hint="Prompt tokens served from the KV cache instead of reprocessed, token-weighted. 'not reported' = the backend reports no cache; not a measured 0%." />
+            <Head name="Cache hit" unit="% of prompt" hint="Prompt tokens served from the KV cache instead of reprocessed, token-weighted. 'not reported' = the backend reports no cache; not a measured 0%." />
             <Head name="Prefill, fused" unit="tok/s" hint="Prompt tokens INCLUDING the cached prefix, per second of prefill: the rate a prompt was effectively read at." />
             <Head name="Prefill, raw" unit="tok/s" hint="New (uncached) prompt tokens per second of prefill: what the GPU actually processed." />
             <Head
               name="Output"
-              unit="tok/s total, window mean"
+              unit="tok/s, all requests"
               hint="Generated tokens (reasoning included) per second of the window, all requests together. With parallel slots this grows with the slots in use while the per-request speed beside it stays flat."
             />
             <Head
               name="Decode, per request"
-              unit="tok/s per request, mean · p10"
+              unit="tok/s, mean · p10"
               hint="Generation speed of ONE request, as the backend reported it. p10 is the slow tail, where a slowdown shows first. Not the box's output: see Output."
             />
-            <Head name="Turns" unit="per session, mean · p90" hint="Served turns per conversation session." />
+            <Head name="Turns" unit="a session, mean · p90" hint="Served turns per conversation session." />
             <Head name="Request context" unit="tokens, mean · p90" hint="Context each request carried (prompt + completion at that turn), every turn counted." />
             <Head name="Final context" unit="tokens, mean · p90" hint="Context at each session's LAST turn: how big a conversation gets by the end." />
           </TableRow>
-        </TableHead>
-        <TableBody>
+      }
+    >
           {rows.map((r) => body(r, false))}
           {total && rows.length > 1 && body(total, true)}
-        </TableBody>
-      </Table>
-    </TableContainer>
+    </DataTable>
   )
 }
 
@@ -483,6 +540,9 @@ function CostTable({
   costPerKwh: number
   onPick: (r: Row) => void
 }) {
+  // Shown only when something landed there: it is a config gap, and an empty
+  // column of dashes on every visit is width the table cannot spare.
+  const anyUnattributed = rows.some((r) => r.unattributedUsd > 0)
   const body = (r: Row, isTotal: boolean) => (
     <TableRow
       key={isTotal ? '(total)' : `${r.key}\u0000${r.served}`}
@@ -490,32 +550,33 @@ function CostTable({
       onClick={isTotal || groupBy === 'none' ? undefined : () => onPick(r)}
       sx={{ cursor: isTotal || groupBy === 'none' ? undefined : 'pointer', ...(isTotal ? { '& td': { fontWeight: 600, borderTop: `2px solid ${C.border}` } } : {}) }}
     >
-      <TableCell sx={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <TableCell sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {isTotal ? 'Total' : rowLabel(r, groupBy)}
       </TableCell>
       <Num>{tokSum(r.cachedTokens)}</Num>
       <Num>{tokSum(Math.max(r.promptTokens - r.cachedTokens, 0))}</Num>
       <Num>{tokSum(r.completionTokens)}</Num>
-      <Num muted={r.baselineUsd === 0}>{r.baselineUsd > 0 ? fmtUSD(r.baselineUsd) : '—'}</Num>
+      <Num muted={r.baselineUsd === 0}>
+        {r.baselineUsd > 0 ? fmtUSD(r.baselineUsd) : '—'}
+        {hours > 0 && r.baselineUsd > 0 && <Sub>{fmtUSD(r.baselineUsd / hours)}/h</Sub>}
+      </Num>
       <Num muted={r.paidUsd === 0}>{fmtUSD(r.paidUsd)}</Num>
       <Num muted={r.energyUsd === 0}>
         {fmtUSD(r.energyUsd)}
-        {r.energyKwh > 0 && (
-          <Typography component="span" variant="caption" sx={{ color: C.textMuted, ml: 0.75 }}>
-            {fmtKwh(r.energyKwh)}
-          </Typography>
-        )}
+        {r.energyKwh > 0 && <Sub>{fmtKwh(r.energyKwh)}</Sub>}
       </Num>
-      <Num muted={r.unattributedUsd === 0}>{r.unattributedUsd > 0 ? fmtUSD(r.unattributedUsd) : '—'}</Num>
-      <Num>{fmtUSD(r.costUsd)}</Num>
-      <Num>{hours > 0 ? `${fmtUSD(r.costUsd / hours)}/h` : '—'}</Num>
-      <Num>{hours > 0 && r.baselineUsd > 0 ? `${fmtUSD(r.baselineUsd / hours)}/h` : '—'}</Num>
+      {anyUnattributed && (
+        <Num muted={r.unattributedUsd === 0}>{r.unattributedUsd > 0 ? fmtUSD(r.unattributedUsd) : '—'}</Num>
+      )}
+      <Num>
+        {fmtUSD(r.costUsd)}
+        {hours > 0 && <Sub>{fmtUSD(r.costUsd / hours)}/h</Sub>}
+      </Num>
     </TableRow>
   )
   return (
-    <TableContainer>
-      <Table size="small">
-        <TableHead>
+    <DataTable
+      head={
           <TableRow>
             <TableCell>{GROUPS.find((g) => g.v === groupBy)?.label ?? ''}</TableCell>
             <Head name="Cached" unit="prompt tokens" hint="Prompt tokens the backend read from its cache (KV cache, or a provider's prompt cache). Priced lowest." />
@@ -523,23 +584,19 @@ function CostTable({
             <Head name="Generated" unit="tokens" hint="Completion tokens, reasoning included." />
             <Head
               name="Estimated API"
-              unit={baselineType ? `$ at ${baselineType}` : '$ (no paid type configured)'}
+              unit={baselineType ? `$ at ${baselineType}, and per hour` : '$ (no paid type configured)'}
               hint="What these tokens would have cost on a paid API: each model's costEquivalent, else the default baseline. Covers token-billed traffic on hardware corrallm runs; paid and audio rows are left out."
             />
             <Head name="Paid" unit="$ billed by providers" />
             <Head name="Electricity" unit={costPerKwh > 0 ? `$ at $${costPerKwh}/kWh` : '$ (no rate set)'} />
-            <Head name="Unattributed" unit="$" hint="Metered on this box's energy coefficients for a model corrallm does not run and whose price nothing declares: a config gap, neither electricity nor a bill." />
-            <Head name="Actual" unit="$ paid + electricity" />
-            <Head name="Spend rate" unit="actual $ per hour" />
-            <Head name="API rate" unit="estimated $ per hour" />
+            {anyUnattributed && <Head name="Unattributed" unit="$" hint="Metered on this box's energy coefficients for a model corrallm does not run and whose price nothing declares: a config gap, neither electricity nor a bill." />}
+            <Head name="Actual" unit="$ paid + electricity, and per hour" />
           </TableRow>
-        </TableHead>
-        <TableBody>
+      }
+    >
           {rows.map((r) => body(r, false))}
           {total && rows.length > 1 && body(total, true)}
-        </TableBody>
-      </Table>
-    </TableContainer>
+    </DataTable>
   )
 }
 
@@ -560,135 +617,10 @@ type SlotWindow = {
 }
 type SlotRow = { model: string; slots: string; slotsSource: string; busy: string; waiting: string; windows: SlotWindow[] }
 
-/** The short window's value, with the long one as a caption beside it. */
-function shortLong(r: SlotRow, f: (w: SlotWindow) => ReactNode) {
-  const [s, l] = [r.windows[0], r.windows[r.windows.length - 1]]
-  if (!s) return '—'
-  return (
-    <>
-      <Typography component="span" variant="caption" sx={{ color: C.textMuted, mr: 0.75 }}>
-        {s.minutes} min
-      </Typography>
-      {f(s)}
-      {l && l !== s && (
-        <Typography component="span" variant="caption" sx={{ color: C.textMuted, ml: 0.75 }}>
-          {l.minutes} min {f(l)}
-        </Typography>
-      )}
-    </>
-  )
-}
-
-/** The long window only, captioned with its length. */
-function longOnly(r: SlotRow, f: (w: SlotWindow) => ReactNode) {
-  const l = r.windows[r.windows.length - 1]
-  if (!l) return '—'
-  return (
-    <>
-      {f(l)}
-      <Typography component="span" variant="caption" sx={{ color: C.textMuted, ml: 0.75 }}>
-        {l.minutes} min
-      </Typography>
-    </>
-  )
-}
-
-/**
- * SLOT LOAD — per-request tg/s stops describing the box once a model has more
- * than one slot: three requests at ~78 tok/s each are ~234 tok/s of output, and
- * the per-request number still reads 78. So this panel leads with the total, then
- * how many slots are busy and how long arrivals wait for one. Its windows are
- * fixed (last 1 and 15 minutes) and do not follow the window picker below.
- */
-function SlotLoad() {
-  const q = useQuery({
-    queryKey: ['dashboardSlotLoad'],
-    queryFn: () => gqlClient.request(SlotLoadDoc),
-    refetchInterval: 10000,
-  })
-  const sl = q.data?.corrallm?.slotLoad
-  const models = (sl?.models ?? []) as SlotRow[]
-  const total = sl?.total as SlotRow | undefined
-  const row = (r: SlotRow, isTotal: boolean) => {
-    const busy = Number(r.busy)
-    const slots = Number(r.slots)
-    const waiting = Number(r.waiting)
-    return (
-      <TableRow
-        key={isTotal ? '(total)' : r.model}
-        sx={isTotal ? { '& td': { fontWeight: 600, borderTop: `2px solid ${C.border}` } } : undefined}
-      >
-        <TableCell sx={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {isTotal ? 'Box total' : r.model}
-        </TableCell>
-        <Num>
-          <Box component="span" sx={{ color: slots > 0 && busy >= slots ? C.warn : undefined }}>
-            {fmtInt(busy)} of {fmtInt(slots)} {slots === 1 ? 'slot' : 'slots'} busy
-          </Box>
-        </Num>
-        <Num muted={waiting === 0}>{`${fmtInt(waiting)} ${waiting === 1 ? 'request' : 'requests'} waiting`}</Num>
-        <Num>{shortLong(r, (w) => tps1(w.tokPerSecTotal))}</Num>
-        <Num muted>{longOnly(r, (w) => (Number(w.perRequestSamples) > 0 ? tps1(w.tokPerSecPerRequest) : '—'))}</Num>
-        <Num>{shortLong(r, (w) => `${Math.round(w.occupancyPct)}%`)}</Num>
-        <Num>{longOnly(r, (w) => `${w.arrivalsPerMin.toFixed(1)} req/min`)}</Num>
-        <Num muted={Number(r.windows[r.windows.length - 1]?.queued ?? 0) === 0}>
-          {longOnly(r, (w) =>
-            Number(w.arrivals) > 0 ? `${secs(Number(w.queueWaitP50Ms))} · ${secs(Number(w.queueWaitP90Ms))}` : '—',
-          )}
-        </Num>
-      </TableRow>
-    )
-  }
-  return (
-    <Panel
-      title="Slot load"
-      subtitle="Local models, now and over the last 1 and 15 minutes (fixed windows; the picker below does not change them)"
-      help="Output: generated tokens per second of wall-clock across every slot together (tok/s total); a running stream counts the tokens it has sent so far. Decode per request: the backend's own speed for one request (tok/s per request) — it stays flat as slots are added, which is why it is no longer the headline. Occupancy: mean busy slots over the window as a percent of the model's slots. Queue wait: time from arrival to a slot, over requests that arrived in the window, including any still queued."
-      flush
-    >
-      {q.isLoading ? (
-        <Typography variant="body2" sx={{ color: C.textMuted, p: 1.75 }}>
-          Loading…
-        </Typography>
-      ) : q.error ? (
-        <Typography variant="body2" sx={{ color: C.error, p: 1.75 }}>
-          Could not load: {String(q.error)}
-        </Typography>
-      ) : models.length === 0 ? (
-        <Typography variant="body2" sx={{ color: C.textMuted, p: 1.75 }}>
-          No local model is loaded or served anything in the last 15 minutes.
-        </Typography>
-      ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Model</TableCell>
-                <Head name="Slots" unit="busy now, of total" hint="Admission slots in service now, of the model's slots (maxConcurrent)." />
-                <Head name="Queue" unit="requests waiting now" />
-                <Head name="Output" unit="tok/s total, 1 min · 15 min" hint="Generated tokens per second, all slots together." />
-                <Head name="Decode, per request" unit="tok/s per request, 15 min mean" hint="One request's generation speed as the backend reported it, averaged over requests finished in the last 15 minutes." />
-                <Head name="Occupancy" unit="% of slots busy, 1 min · 15 min" />
-                <Head name="Arrivals" unit="requests per minute, 15 min" />
-                <Head name="Queue wait" unit="seconds, p50 · p90, 15 min" />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {models.map((r) => row(r, false))}
-              {total && models.length > 1 && row(total, true)}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-    </Panel>
-  )
-}
-
-// ── Utilization ─────────────────────────────────────────────────────────────
-
-function Utilization({ window }: { window: TimeWindow }) {
+/** One query for the device and slot series, shared by both panels below. */
+function useUtil(window: TimeWindow) {
   const vars = windowVars(window)
-  const q = useQuery({
+  return useQuery({
     queryKey: ['dashboardUtil', windowKey(window)],
     queryFn: () =>
       gqlClient.request(UtilDoc, {
@@ -698,7 +630,152 @@ function Utilization({ window }: { window: TimeWindow }) {
         to: vars.to,
       }),
     refetchInterval: window.kind === 'absolute' ? false : 30000,
+    placeholderData: (prev) => prev,
   })
+}
+
+/**
+ * SLOT USAGE — per local model, how many of its slots were held over the
+ * window, against how many it had loaded, and whether anything waited for one.
+ *
+ * The live line on each card (busy now, waiting, output, queue wait) is the
+ * old Slot load table, which ran eight columns wide and scrolled sideways for
+ * one row a model. It keeps its fixed 1 and 15 minute windows; the chart under
+ * it follows the window picker.
+ */
+function SlotUsage({ window }: { window: TimeWindow }) {
+  const live = useQuery({
+    queryKey: ['dashboardSlotLoad'],
+    queryFn: () => gqlClient.request(SlotLoadDoc),
+    refetchInterval: 10000,
+  })
+  const q = useUtil(window)
+  const u = q.data?.corrallm?.gpuUtilization
+  const buckets = (u?.buckets ?? []).map(Number)
+  const bm = u?.bucketMinutes ?? Number(bucketMinutesFor(window))
+  const usage = u?.slotUsage ?? []
+  const liveRows = (live.data?.corrallm?.slotLoad?.models ?? []) as SlotRow[]
+  const liveBy = new Map(liveRows.map((r) => [r.model, r]))
+  // A model loaded now but idle all window still gets a card, from the live rows.
+  const names = [...usage.map((m) => m.model), ...liveRows.map((r) => r.model).filter((m) => !usage.some((x) => x.model === m))]
+  const total = live.data?.corrallm?.slotLoad?.total as SlotRow | undefined
+  return (
+    <Panel
+      title="Slot usage"
+      subtitle={`Local models, ${windowPhrase(window)}; the line above each chart is live`}
+      help="Chart: per bucket, the slots the model had loaded (its maxConcurrent while the backend ran), the most requests holding a slot at once, the time-weighted mean holding one, and the most queued in corrallm waiting for one. A request counts once it finishes, so one still running shows when it ends. Live line: slots busy now, requests waiting now, output tokens per second across all slots over the last minute, occupancy (mean busy slots as a share of slots) over 15 minutes, and queue wait p50 · p90 over 15 minutes."
+      badge={
+        total && liveRows.length > 1 ? (
+          <Typography component="span" variant="caption" sx={{ color: C.textMuted }}>
+            box: {fmtInt(Number(total.busy))} of {fmtInt(Number(total.slots))} slots busy
+            {Number(total.waiting) > 0 ? `, ${fmtInt(Number(total.waiting))} waiting` : ''}
+          </Typography>
+        ) : undefined
+      }
+      flush
+    >
+      {q.isLoading && live.isLoading ? (
+        <Typography variant="body2" sx={{ color: C.textMuted, p: 1.75 }}>
+          Loading…
+        </Typography>
+      ) : q.error ? (
+        <Typography variant="body2" sx={{ color: C.error, p: 1.75 }}>
+          Could not load: {String(q.error)}
+        </Typography>
+      ) : names.length === 0 ? (
+        <Typography variant="body2" sx={{ color: C.textMuted, p: 1.75 }}>
+          No local model had slots loaded or served anything {windowPhrase(window)}.
+        </Typography>
+      ) : (
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', gap: 1.5, p: 1.5 }}>
+          {names.map((name) => {
+            const m = usage.find((x) => x.model === name)
+            const r = liveBy.get(name)
+            return (
+              <Box key={name} sx={{ minWidth: 0 }}>
+                <SlotLive name={name} r={r} />
+                {m ? (
+                  <MetricChart
+                    title={`${Number(m.slotsMax)} ${Number(m.slotsMax) === 1 ? 'slot' : 'slots'} · mean ${m.servingMean.toFixed(1)} held · per ${bm} min`}
+                    series={[
+                      { key: 'slots loaded', color: C.textFaint, values: m.slots.map(Number) },
+                      { key: 'peak held', color: seriesColor(1), values: m.servingPeak.map(Number) },
+                      { key: 'mean held', color: seriesColor(0), values: m.serving },
+                      ...(Number(m.peakWaiting) > 0
+                        ? [{ key: 'peak waiting', color: C.warn, values: m.waitingPeak.map(Number) }]
+                        : []),
+                    ]}
+                    fmt={(v) => (Number.isInteger(v) ? `${v}` : v.toFixed(1))}
+                    buckets={buckets}
+                  />
+                ) : (
+                  <Typography variant="body2" sx={{ color: C.textMuted, py: 1 }}>
+                    Nothing served {windowPhrase(window)}.
+                  </Typography>
+                )}
+              </Box>
+            )
+          })}
+        </Box>
+      )}
+    </Panel>
+  )
+}
+
+/** The live line over a model's chart: what its slots are doing now. */
+function SlotLive({ name, r }: { name: string; r?: SlotRow }) {
+  const short = r?.windows[0]
+  const long = r?.windows[r.windows.length - 1]
+  const busy = Number(r?.busy ?? 0)
+  const slots = Number(r?.slots ?? 0)
+  const waiting = Number(r?.waiting ?? 0)
+  return (
+    <Box sx={{ mb: 1, px: 0.25 }}>
+      <Typography
+        variant="body2"
+        sx={{ fontWeight: 600, mb: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        title={name}
+      >
+        {name}
+      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 2.5, flexWrap: 'wrap' }}>
+      {r ? (
+        <>
+          <Stat
+            label="busy now"
+            value={
+              <Box component="span" sx={{ color: slots > 0 && busy >= slots ? C.warn : undefined }}>
+                {fmtInt(busy)} / {fmtInt(slots)}
+              </Box>
+            }
+          />
+          <Stat label="waiting" value={<Box component="span" sx={{ color: waiting > 0 ? C.warn : C.textFaint }}>{fmtInt(waiting)}</Box>} />
+          <Stat label="output 1m" value={short ? tps1(short.tokPerSecTotal) : '—'} />
+          <Stat label="occupancy 15m" value={long ? `${Math.round(long.occupancyPct)}%` : '—'} />
+          <Stat
+            label="queue wait 15m"
+            title="p50 · p90 from arrival to a slot"
+            value={
+              long && Number(long.arrivals) > 0 && Number(long.queued) > 0
+                ? `${secs(Number(long.queueWaitP50Ms))} · ${secs(Number(long.queueWaitP90Ms))}`
+                : 'none'
+            }
+          />
+        </>
+      ) : (
+        <Typography variant="caption" sx={{ color: C.textFaint }}>
+          not loaded now
+        </Typography>
+      )}
+      </Box>
+    </Box>
+  )
+}
+
+// ── Utilization ─────────────────────────────────────────────────────────────
+
+function Utilization({ window }: { window: TimeWindow }) {
+  const q = useUtil(window)
   const u = q.data?.corrallm?.gpuUtilization
   const buckets = (u?.buckets ?? []).map(Number)
   const pools = u?.pools ?? []
@@ -720,9 +797,8 @@ function Utilization({ window }: { window: TimeWindow }) {
         </Typography>
       ) : (
         <>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
+          <DataTable
+            head={
                 <TableRow>
                   <TableCell>Device</TableCell>
                   <Head name="Serving" unit="% of window" />
@@ -730,8 +806,8 @@ function Utilization({ window }: { window: TimeWindow }) {
                   <Head name="Compute peak" unit={`% highest sample`} />
                   <TableCell>Models</TableCell>
                 </TableRow>
-              </TableHead>
-              <TableBody>
+            }
+          >
                 {pools.map((p) => {
                   const n = Number(p.computeN)
                   const peak = Math.max(0, ...p.compute.filter((c) => Number(c.n) > 0).map((c) => c.high))
@@ -747,9 +823,7 @@ function Utilization({ window }: { window: TimeWindow }) {
                     </TableRow>
                   )
                 })}
-              </TableBody>
-            </Table>
-          </TableContainer>
+          </DataTable>
           <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', p: 1.5 }}>
             {pools.map((p) => (
               <MetricChart
@@ -818,9 +892,8 @@ function Budgets({ keys, models }: { keys: string[]; models: string[] }) {
           No budget or allocation is declared{keys.length + models.length > 0 ? ' for this selection' : ''}. Every key is unlimited.
         </Typography>
       ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
+        <DataTable
+          head={
               <TableRow>
                 <TableCell>Scope</TableCell>
                 <TableCell>Window</TableCell>
@@ -830,8 +903,8 @@ function Budgets({ keys, models }: { keys: string[]; models: string[] }) {
                 <Head name="At reset" unit="projected, calendar windows" />
                 <Head name="Resets in" unit="time" />
               </TableRow>
-            </TableHead>
-            <TableBody>
+          }
+        >
               {rows.map((w) => {
                 const full = w.used >= w.limit
                 const spanSec = Number(w.rateSpanSec)
@@ -847,9 +920,7 @@ function Budgets({ keys, models }: { keys: string[]; models: string[] }) {
                       <Box component="span" sx={{ color: full ? C.error : undefined }}>
                         {money(w.label, w.used)} / {money(w.label, w.limit)}
                       </Box>
-                      <Typography component="span" variant="caption" sx={{ color: C.textMuted, ml: 0.75 }}>
-                        {pct(w.limit > 0 ? w.used / w.limit : 0)}
-                      </Typography>
+                      <Sub>{pct(w.limit > 0 ? w.used / w.limit : 0)}</Sub>
                     </Num>
                     <Num muted={spanSec === 0}>{spanSec > 0 ? money(w.label, w.ratePerHour) : 'measuring'}</Num>
                     <Num muted={exhaustsSec === 0}>{full ? 'now' : exhaustsSec > 0 ? fmtDur(exhaustsSec) : 'not at this rate'}</Num>
@@ -858,9 +929,7 @@ function Budgets({ keys, models }: { keys: string[]; models: string[] }) {
                   </TableRow>
                 )
               })}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        </DataTable>
       )}
     </Panel>
   )
@@ -914,7 +983,6 @@ export function Dashboard(props: {
 
   return (
     <>
-      <SlotLoad />
       <Controls
         window={window}
         split={split}
@@ -923,6 +991,7 @@ export function Dashboard(props: {
         onWindow={onWindow}
         onSplit={onSplit}
       />
+      <SlotUsage window={window} />
       <Panel title="Metrics" subtitle={`Summed ${windowPhrase(window)}; click a row to filter to it`} flush>
         {rows.length === 0 ? empty : <MetricsTable rows={rows} total={total} groupBy={split.groupBy} windowSec={hours * 3600} onPick={pick} />}
       </Panel>

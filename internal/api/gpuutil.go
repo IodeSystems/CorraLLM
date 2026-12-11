@@ -63,12 +63,30 @@ type ComputeBucket struct {
 	SlopePerMin float64 `json:"slopePerMin" doc:"Least-squares trend across the bucket, percentage points per minute. 0 under two samples."`
 }
 
+// ModelSlotUsage is one local model's admission slots over the window: how
+// many it had loaded, how many requests held one, and how many waited for one.
+type ModelSlotUsage struct {
+	Model string `json:"model" doc:"Served model."`
+	// Per bucket, aligned to GPUUtilizationOutput.Buckets.
+	Slots       []int64   `json:"slots" doc:"Per bucket: most admission slots loaded at once (the placement's maxConcurrent while its backend ran; 0 while unloaded)."`
+	Serving     []float64 `json:"serving" doc:"Per bucket: mean requests holding a slot (time-weighted)."`
+	ServingPeak []int64   `json:"servingPeak" doc:"Per bucket: most requests holding a slot at once."`
+	Waiting     []float64 `json:"waiting" doc:"Per bucket: mean requests queued in corrallm for a slot (time-weighted)."`
+	WaitingPeak []int64   `json:"waitingPeak" doc:"Per bucket: most requests queued at once."`
+	// Window summary.
+	SlotsMax    int64   `json:"slotsMax" doc:"Most slots loaded at once in the window."`
+	ServingMean float64 `json:"servingMean" doc:"Mean requests holding a slot over the window (elapsed part)."`
+	PeakServing int64   `json:"peakServing" doc:"Most requests holding a slot at once in the window."`
+	PeakWaiting int64   `json:"peakWaiting" doc:"Most requests queued at once in the window."`
+}
+
 // GPUUtilizationOutput is a shared time axis plus one series per GPU pool.
 type GPUUtilizationOutput struct {
 	Body struct {
 		BucketMinutes int               `json:"bucketMinutes" doc:"Effective bucket width (may be coarsened)."`
 		Buckets       []int64           `json:"buckets" doc:"Bucket start times, unix millis, ascending."`
 		Pools         []PoolUtilization `json:"pools" doc:"One entry per GPU pool that served anything or reported utilization in the window, busiest first."`
+		SlotUsage     []ModelSlotUsage  `json:"slotUsage" doc:"One entry per local model that had slots loaded or served anything in the window, busiest first. Requests count once they finish; one still running shows when it ends."`
 	}
 }
 
@@ -133,7 +151,12 @@ func (h *Handlers) GPUUtilization(_ context.Context, in *GPUUtilizationInput) (*
 	if err != nil {
 		return nil, err
 	}
-	slotsBy := residentSlotsByPool(h.config(), store.Residents(events, now))
+	residents := residentSlots(h.config(), store.Residents(events, now))
+	slotsBy := map[poolKey][]store.Level{}
+	for _, r := range residents {
+		slotsBy[r.pool] = append(slotsBy[r.pool], r.Level)
+	}
+	out.Body.SlotUsage = slotUsage(h.config(), spans, residents, start, to, bucketMS, n, now)
 	for k, lv := range slotsBy {
 		// A model loaded and idle still gets a row: its slots stood empty.
 		inWindow := false
@@ -240,12 +263,20 @@ func toInts(v []float64) []int64 {
 	return out
 }
 
-// residentSlotsByPool turns backend lives into each pool's admission slots over
-// time: a running backend holds its placement's maxConcurrent (1 when unset) on
-// the pool that placement names. Backends of models no longer configured, or
-// on no pool (leases, pure proxies), are left out.
-func residentSlotsByPool(cfg *config.Config, rs []store.Resident) map[poolKey][]store.Level {
-	out := map[poolKey][]store.Level{}
+// residentSlot is a running backend's admission slots, on its model and pool.
+type residentSlot struct {
+	model string
+	pool  poolKey
+	store.Level
+}
+
+// residentSlots turns backend lives into admission slots over time: a running
+// backend holds its placement's maxConcurrent (the model's when the placement
+// sets none, 1 when neither does) on the pool that placement names. Backends of
+// models no longer configured, or on no pool (leases, pure proxies), are left
+// out.
+func residentSlots(cfg *config.Config, rs []store.Resident) []residentSlot {
+	var out []residentSlot
 	if cfg == nil {
 		return out
 	}
@@ -265,12 +296,90 @@ func residentSlotsByPool(cfg *config.Config, rs []store.Resident) map[poolKey][]
 			if slots <= 0 {
 				slots = 1
 			}
-			k := poolKey{pl.Server, pl.Pool}
-			out[k] = append(out[k], store.Level{StartMS: r.StartMS, EndMS: r.EndMS, Weight: float64(slots)})
+			out = append(out, residentSlot{r.Model, poolKey{pl.Server, pl.Pool},
+				store.Level{StartMS: r.StartMS, EndMS: r.EndMS, Weight: float64(slots)}})
 			break
 		}
 	}
 	return out
+}
+
+// slotUsage is each local model's slots, requests holding one, and requests
+// queued for one, per bucket. Only models corrallm runs on a pool count: a
+// remote provider has no slots to fill.
+func slotUsage(cfg *config.Config, spans []store.ServiceSpan, residents []residentSlot,
+	start, to, bucketMS int64, n int, now int64) []ModelSlotUsage {
+	if cfg == nil || n == 0 {
+		return nil
+	}
+	slotsOf := map[string][]store.Level{}
+	for _, r := range residents {
+		if r.EndMS > start && r.StartMS < to {
+			slotsOf[r.model] = append(slotsOf[r.model], r.Level)
+		}
+	}
+	serving := map[string][]store.Level{}
+	waiting := map[string][]store.Level{}
+	for _, sp := range spans {
+		m, ok := cfg.Models[sp.Served]
+		if !ok || !hasPool(m) {
+			continue
+		}
+		serving[sp.Served] = append(serving[sp.Served], store.Level{StartMS: sp.StartMS, EndMS: sp.EndMS, Weight: 1})
+		if sp.QueuedMS > 0 {
+			// Arrival is start - load - queue; the queue ends where the load begins.
+			q0 := sp.StartMS - sp.LoadMS - sp.QueuedMS
+			waiting[sp.Served] = append(waiting[sp.Served], store.Level{StartMS: q0, EndMS: q0 + sp.QueuedMS, Weight: 1})
+		}
+	}
+	names := map[string]bool{}
+	for m := range slotsOf {
+		names[m] = true
+	}
+	for m := range serving {
+		names[m] = true
+	}
+	elapsed := float64(to - start)
+	var out []ModelSlotUsage
+	for name := range names {
+		u := ModelSlotUsage{Model: name}
+		_, slots := store.Levels(slotsOf[name], start, bucketMS, n, now)
+		mean, peak := store.Levels(serving[name], start, bucketMS, n, now)
+		wMean, wPeak := store.Levels(waiting[name], start, bucketMS, n, now)
+		u.Slots, u.Serving, u.ServingPeak = toInts(slots), mean, toInts(peak)
+		u.Waiting, u.WaitingPeak = wMean, toInts(wPeak)
+		var held float64
+		for i := range n {
+			u.SlotsMax = max(u.SlotsMax, u.Slots[i])
+			u.PeakServing = max(u.PeakServing, u.ServingPeak[i])
+			u.PeakWaiting = max(u.PeakWaiting, u.WaitingPeak[i])
+			b0 := start + int64(i)*bucketMS
+			b1 := min(b0+bucketMS, to)
+			if b1 > b0 {
+				held += mean[i] * float64(b1-b0)
+			}
+		}
+		if elapsed > 0 {
+			u.ServingMean = held / elapsed
+		}
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ServingMean != out[j].ServingMean {
+			return out[i].ServingMean > out[j].ServingMean
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out
+}
+
+func hasPool(m config.Model) bool {
+	for _, pl := range m.PlacementList() {
+		if pl.Pool != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // spansByPool groups service spans by the GPU pool that served them: the pool

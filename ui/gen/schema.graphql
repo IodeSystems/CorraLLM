@@ -2026,6 +2026,8 @@ type corrallm_GPUUtilizationOutputBody {
   buckets: [Long!]!
   """One entry per GPU pool that served anything or reported utilization in the window, busiest first."""
   pools: [corrallm_PoolUtilization!]!
+  """One entry per local model that had slots loaded or served anything in the window, busiest first. Requests count once they finish; one still running shows when it ends."""
+  slotUsage: [corrallm_ModelSlotUsage!]!
 }
 
 type corrallm_GapRow {
@@ -2683,6 +2685,29 @@ type corrallm_ModelSeries {
   points: [corrallm_SeriesPoint!]!
   """Served model name."""
   served: String!
+}
+
+type corrallm_ModelSlotUsage {
+  """Served model."""
+  model: String!
+  """Most requests holding a slot at once in the window."""
+  peakServing: Long!
+  """Most requests queued at once in the window."""
+  peakWaiting: Long!
+  """Per bucket: mean requests holding a slot (time-weighted)."""
+  serving: [Float!]!
+  """Mean requests holding a slot over the window (elapsed part)."""
+  servingMean: Float!
+  """Per bucket: most requests holding a slot at once."""
+  servingPeak: [Long!]!
+  """Per bucket: most admission slots loaded at once (the placement's maxConcurrent while its backend ran; 0 while unloaded)."""
+  slots: [Long!]!
+  """Most slots loaded at once in the window."""
+  slotsMax: Long!
+  """Per bucket: mean requests queued in corrallm for a slot (time-weighted)."""
+  waiting: [Float!]!
+  """Per bucket: most requests queued at once."""
+  waitingPeak: [Long!]!
 }
 
 type corrallm_ModelSpec {
