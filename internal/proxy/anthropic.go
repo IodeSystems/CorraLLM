@@ -66,11 +66,15 @@ type anthropicWriter struct {
 	// (message_start, message_delta) so the full Anthropic usage is
 	// available after the stream ends. Bounded: usage events are small.
 	sseUsageBuf []byte
+	// think keeps the reply's signed thinking blocks for the next turn of the
+	// same conversation (thinking.go). nil when the conversation is unknown.
+	think *thinkingCapture
 }
 
-func newAnthropicWriter(w http.ResponseWriter, prices shim.Prices) *anthropicWriter {
+func newAnthropicWriter(w http.ResponseWriter, prices shim.Prices, thinking *thinkingStore, conv string) *anthropicWriter {
 	a := &anthropicWriter{ResponseWriter: w, opts: shim.StreamOptions{Prices: prices}}
 	a.stream = shim.NewStream(func(b []byte) { _, _ = a.ResponseWriter.Write(b) }, a.opts)
+	a.think = newThinkingCapture(thinking, conv)
 	return a
 }
 
@@ -99,6 +103,7 @@ func (a *anthropicWriter) Write(b []byte) (int, error) {
 	}
 	if a.streaming {
 		a.streamUsage(b)
+		a.think.feed(b)
 		a.stream.Feed(b)
 	} else {
 		a.buf = append(a.buf, b...)
@@ -136,6 +141,7 @@ func (a *anthropicWriter) finish() {
 		return
 	}
 	a.parseUsageFromJSON()
+	a.think.storeJSON(a.buf)
 	var out []byte
 	if a.status >= 200 && a.status < 300 {
 		if b, err := shim.Response(a.buf, a.opts); err == nil {

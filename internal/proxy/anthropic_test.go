@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	shim "github.com/iodesystems/openai-claude-api-shim"
@@ -150,6 +151,9 @@ type fakeAnthropic struct {
 	body    map[string]any
 	status  int
 	errBody string
+	// splitAt cuts the event stream in two at this byte offset, with a pause
+	// between, so a data: line can land across two Writes.
+	splitAt int
 }
 
 func newFakeAnthropic(t *testing.T) *fakeAnthropic {
@@ -168,6 +172,14 @@ func newFakeAnthropic(t *testing.T) *fakeAnthropic {
 		}
 		if stream, _ := f.body["stream"].(bool); stream {
 			w.Header().Set("Content-Type", "text/event-stream")
+			if f.splitAt > 0 && f.splitAt < len(anthropicSSE) {
+				_, _ = io.WriteString(w, anthropicSSE[:f.splitAt])
+				w.(http.Flusher).Flush()
+				time.Sleep(30 * time.Millisecond)
+				_, _ = io.WriteString(w, anthropicSSE[f.splitAt:])
+				w.(http.Flusher).Flush()
+				return
+			}
 			for _, ev := range strings.SplitAfter(anthropicSSE, "\n\n") {
 				_, _ = io.WriteString(w, ev)
 				w.(http.Flusher).Flush()

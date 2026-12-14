@@ -328,7 +328,9 @@ func candidateChain() ([]BodyStage, writerOrders) {
 			if err != nil {
 				return invalidRequest("anthropic translation: ", err)
 			}
-			c.body = ab
+			// The thinking blocks this conversation's earlier turns signed,
+			// back on the assistant messages that called a tool (thinking.go).
+			c.body = injectStoredThinking(ab, c.p.thinking, conversationKeyOf(c.r))
 			return nil
 		}},
 		// Zero data retention (zdr.go): corrallm's provider fields off every
@@ -353,7 +355,7 @@ func candidateChain() ([]BodyStage, writerOrders) {
 	wire := WriterStage{name: "wire", applies: func(c *chainCtx) bool { return c.anthropic() || c.convertedMessages() },
 		wrap: func(c *chainCtx, out http.ResponseWriter) http.ResponseWriter {
 			if c.anthropic() {
-				c.aw = newAnthropicWriter(out, c.p.config().ClaudePrices.Shim())
+				c.aw = newAnthropicWriter(out, c.p.config().ClaudePrices.Shim(), c.p.thinking, conversationKeyOf(c.r))
 				return c.aw
 			}
 			c.mw = newMessagesWriter(out, c.served)

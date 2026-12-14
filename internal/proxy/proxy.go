@@ -69,6 +69,10 @@ type Proxy struct {
 	// slots.go and internal/slotcache.
 	slots *slotcache.Manager
 
+	// thinking keeps the signed thinking blocks of Anthropic conversations for
+	// their next tool turn (thinking.go). Bounded LRU; never persists.
+	thinking *thinkingStore
+
 	// cacheTracker attributes each local chat turn's prompt-cache misses
 	// (P75, conversation.go). nil = off.
 	cacheTracker *cacheattr.Tracker
@@ -463,7 +467,8 @@ func New(cfg *config.Config, mgr *proc.Manager, sc *sched.Scheduler, st *store.S
 	p := &Proxy{mgr: mgr, sched: sc, store: st, cost: cost.NewModel(cfg),
 		started: time.Now().Unix(), rr: map[string]uint64{}, capturePayloads: true,
 		convertEnabled: true, convertGlobal: config.DefaultConvert(),
-		quota: quota.New(), roster: freeroster.New()}
+		quota: quota.New(), roster: freeroster.New(),
+		thinking: newThinkingStore(thinkingStoreCapacity)}
 	p.cfg.Store(cfg)
 	// Attach durable storage for the falloff counters BEFORE seeding limits, so a
 	// counter-mode window resumes its persisted level across a restart instead of
