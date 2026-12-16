@@ -20,7 +20,8 @@ type conversation struct {
 	id       string
 	messages int
 	turn     *slotcache.Turn
-	// bodyBytes is the request body's size, kept by the tracker for the next
+	// bodyBytes is the request body's size (images at their token estimate,
+	// estBodyBytes, so a next turn's growth compares like with like), kept by the tracker for the next
 	// turn's KV estimate.
 	bodyBytes int
 }

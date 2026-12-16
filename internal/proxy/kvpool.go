@@ -44,13 +44,15 @@ func (p *Proxy) kvAsk(r *http.Request, backend config.Model, body []byte) *sched
 	if k == nil {
 		return nil
 	}
-	est := kvTokens(len(body))
+	// Images priced by their pixels, not their base64 (imagesize.go).
+	size := estBodyBytes(body, kvBytesPerToken)
+	est := kvTokens(size)
 	prompt, prevCtx, prevBody, usedPrev := est, 0, 0, false
 	if c, ok := r.Context().Value(conversationCtxKey{}).(conversation); ok {
 		prevCtx, prevBody = p.cacheTracker.LastContext(c.id, time.Now().UnixMilli())
 		switch {
-		case prevCtx > 0 && prevBody > 0 && prevBody <= len(body):
-			prompt, usedPrev = prevCtx+kvTokens(len(body)-prevBody), true
+		case prevCtx > 0 && prevBody > 0 && prevBody <= size:
+			prompt, usedPrev = prevCtx+kvTokens(size-prevBody), true
 		case prevCtx > prompt:
 			prompt, usedPrev = prevCtx, true
 		}

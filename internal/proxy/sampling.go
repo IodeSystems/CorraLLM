@@ -220,7 +220,8 @@ func applyReasoningBudget(body []byte, cfg *config.SamplingConfig, contextTokens
 	if !think {
 		return body, false, nil
 	}
-	budget := reasoningBudgetFor(len(body), contextTokens, cfg.ReasoningBudget)
+	// Images priced by their pixels, not their base64 (imagesize.go).
+	budget := reasoningBudgetFor(estBodyBytes(body, bytesPerTokenEstimate), contextTokens, cfg.ReasoningBudget)
 	if budget <= 0 {
 		return body, false, nil
 	}
