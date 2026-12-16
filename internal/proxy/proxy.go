@@ -1871,7 +1871,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// request also bills its swap energy to it. The cost is reported to the
 		// scheduler (limit budgets + cost share currency) at release.
 		var u usage
-		var finishReason string
+		var finishReason, upstreamID, upstreamModel string
 		var thinking int
 		var thinkingMeasured bool
 		var speedSource string
@@ -1926,6 +1926,7 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 				u = withClaudeEstimate(u, sc.buf, streaming, p.config().ClaudePrices.Shim())
 			}
 			finishReason = extractFinishReason(sc.buf, streaming)
+			upstreamID, upstreamModel = extractReplyIdentity(sc.buf, streaming)
 			thinking, thinkingMeasured = sc.thinkingTokens(u)
 			if !thinkingMeasured && u.CompletionTokensDetails.ReasoningTokens != nil {
 				thinking, thinkingMeasured = *u.CompletionTokensDetails.ReasoningTokens, true
@@ -2056,7 +2057,8 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 			KV:     kv,
 			Served: name, Requested: served, Placement: placement, Key: key, Path: r.URL.Path, Status: status,
 			ServedDigest: answeredDigest(answered, digest),
-			DwellMS:      time.Since(start).Milliseconds(), PromptTokens: u.PromptTokens,
+			UpstreamID:   upstreamID, UpstreamModel: upstreamModel, Streamed: streaming,
+			DwellMS: time.Since(start).Milliseconds(), PromptTokens: u.PromptTokens,
 			CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens,
 			PromptPerSec: u.PromptPerSec, PredictedPerSec: u.PredictedPerSec, SpeedSource: speedSource,
 			CostUSD: costUSD, QueuedMS: queuedMS, LoadMS: loadMS,
@@ -3760,7 +3762,8 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		// The long-wait contract for stream:true (ssekeepalive.go).
 		"stream_keepalive": streamKeepAliveContract(p.config().Scheduler),
 		// usage.cost, cost_source, cost_currency (costinject.go).
-		"usage_cost": costContract,
+		"usage_cost":     costContract,
+		"reply_identity": identityContract,
 		// What corrallm adds to every inference reply (chat, completions,
 		// /v1/messages, embeddings, rerank, audio, images), streamed or not.
 		"response_headers": map[string]any{
@@ -4853,4 +4856,46 @@ func retryableRequest(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// extractReplyIdentity reads the reply's own top-level "id" and "model" from
+// the captured backend body (statusCapture sits inside every writer that adds
+// to the body, so this is what the upstream sent). Streaming: the first data
+// event that carries an id (OpenAI-shaped streams repeat both on every chunk);
+// Anthropic streams carry them on message_start's message.
+func extractReplyIdentity(buf []byte, streaming bool) (id, model string) {
+	type ident struct {
+		ID      string `json:"id"`
+		Model   string `json:"model"`
+		Message *struct {
+			ID    string `json:"id"`
+			Model string `json:"model"`
+		} `json:"message"`
+	}
+	pick := func(r ident) (string, string) {
+		if r.ID == "" && r.Message != nil {
+			return r.Message.ID, r.Message.Model
+		}
+		return r.ID, r.Model
+	}
+	if !streaming {
+		var r ident
+		if json.Unmarshal(buf, &r) != nil {
+			return "", ""
+		}
+		return pick(r)
+	}
+	for _, line := range bytes.Split(buf, []byte("\n")) {
+		data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+		if !ok || !bytes.Contains(data, []byte(`"id"`)) {
+			continue
+		}
+		var r ident
+		if json.Unmarshal(bytes.TrimSpace(data), &r) == nil {
+			if id, model := pick(r); id != "" {
+				return id, model
+			}
+		}
+	}
+	return "", ""
 }

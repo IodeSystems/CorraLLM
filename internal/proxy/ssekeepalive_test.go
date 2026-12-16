@@ -261,7 +261,7 @@ func TestKeepAliveNonStreamUnaffected(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		t.Fatalf("status %d, content-type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	if string(b) != `{"choices":[{"message":{"content":"hi"}}]}` {
+	if withoutIdentity(string(b)) != `{"choices":[{"message":{"content":"hi"}}]}` {
 		t.Errorf("body = %q", b)
 	}
 }

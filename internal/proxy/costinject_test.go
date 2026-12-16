@@ -92,14 +92,15 @@ func TestCostInjectedNonStreaming(t *testing.T) {
 }
 
 // TestCostInjectedStreaming: only the usage event changes; deltas and the
-// terminator pass through as sent.
+// terminator pass through as sent, apart from the reply identity every event
+// gains (replyidentity_test.go), which is taken out here.
 func TestCostInjectedStreaming(t *testing.T) {
 	delta := `data: {"choices":[{"delta":{"content":"x"}}]}` + "\n\n"
 	rec, a := costCase(t, nil, `{"model":"mock","stream":true}`, "text/event-stream", 200,
 		delta, delta,
 		`data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":7}}`+"\n", "\n",
 		"data: [DONE]\n\n")
-	got := rec.Body.String()
+	got := withoutIdentity(rec.Body.String())
 	if strings.Count(got, delta) != 2 || !strings.HasSuffix(got, "data: [DONE]\n\n") {
 		t.Errorf("stream changed outside usage: %q", got)
 	}

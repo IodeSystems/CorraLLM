@@ -98,7 +98,7 @@ func streamChat(t *testing.T, url string) string {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
-	return string(b)
+	return withoutIdentity(string(b))
 }
 
 func TestALoopingStreamIsEndedAndTheBackendHungUpOn(t *testing.T) {

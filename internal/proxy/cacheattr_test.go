@@ -142,7 +142,7 @@ func runFakeLlama(t *testing.T, turns []string, attribute bool) ([]string, *stor
 		if rec.Code != http.StatusOK {
 			t.Fatalf("turn %d: status %d: %s", i, rec.Code, rec.Body.String())
 		}
-		got = append(got, rec.Body.String())
+		got = append(got, withoutIdentity(rec.Body.String()))
 		msgs += fmt.Sprintf(`,{"role":"assistant","content":"ok"},{"role":"user","content":"%s"}`, strings.Repeat("more ", 4000))
 	}
 	return got, st

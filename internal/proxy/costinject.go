@@ -135,6 +135,13 @@ type costWriter struct {
 	sse     bool // line mode, else window mode
 	active  bool
 	held    []byte
+	// flushed is true once window mode has written part of the body: the
+	// head is gone, so the identity (below) cannot be added any more.
+	flushed bool
+	// provider and requestID are what the reply's identity (withIdentity)
+	// adds: X-Corrallm-Served and X-Corrallm-Request-Id as they stand when
+	// the reply starts. "" adds nothing.
+	provider, requestID string
 }
 
 func (c *costWriter) WriteHeader(code int) {
@@ -157,6 +164,7 @@ func (c *costWriter) WriteHeader(code int) {
 		if c.active {
 			// The backend's length described the backend's body.
 			h.Del("Content-Length")
+			c.provider, c.requestID = h.Get(HeaderServed), h.Get(HeaderRequestID)
 		}
 	}
 	c.ResponseWriter.WriteHeader(code)
@@ -184,6 +192,7 @@ func (c *costWriter) Write(b []byte) (int, error) {
 		}
 		cut := len(c.held) - costWindow
 		out = c.held[:cut]
+		c.flushed = true
 		c.held = append([]byte(nil), c.held[cut:]...)
 	}
 	if _, err := c.ResponseWriter.Write(out); err != nil {
@@ -207,16 +216,22 @@ func (c *costWriter) finish() {
 	c.held = nil
 	if c.sse {
 		held = c.costLines(held)
-	} else if u, ok := usageIn(held); ok {
-		held = c.withCost(held, u)
+	} else {
+		if u, ok := usageIn(held); ok {
+			held = c.withCost(held, u)
+		}
+		if !c.flushed {
+			held = c.withIdentity(held)
+		}
 	}
 	_, _ = c.ResponseWriter.Write(held)
 	c.Flush()
 }
 
-// costLines adds the cost to each SSE data line that carries a usage object.
+// costLines adds the cost to each SSE data line that carries a usage object,
+// and the reply's identity to every data line.
 func (c *costWriter) costLines(b []byte) []byte {
-	if !bytes.Contains(b, []byte(`"usage"`)) {
+	if !bytes.Contains(b, []byte(`"usage"`)) && c.provider == "" && c.requestID == "" {
 		return b
 	}
 	var out []byte
@@ -231,9 +246,10 @@ func (c *costWriter) costLines(b []byte) []byte {
 				Usage   *usage  `json:"usage"`
 				Timings timings `json:"timings"`
 			}
-			if json.Unmarshal(bytes.TrimSpace(data), &r) == nil && r.Usage != nil {
+			if bytes.Contains(data, []byte(`"usage"`)) && json.Unmarshal(bytes.TrimSpace(data), &r) == nil && r.Usage != nil {
 				line = c.withCost(line, mergeTimings(*r.Usage, r.Timings))
 			}
+			line = c.withIdentity(line)
 		}
 		out = append(out, line...)
 	}
@@ -402,4 +418,93 @@ func withStreamUsage(body []byte) ([]byte, bool) {
 		return body, false
 	}
 	return out, true
+}
+
+// identityContract is the /v1/capabilities entry for the reply identity.
+var identityContract = map[string]any{
+	"description": "corrallm adds these top-level fields to an inference reply's JSON (streamed: every event), OpenRouter's way, where the upstream sent none. An upstream's own value is never replaced: a lane routed to OpenRouter keeps OpenRouter's.",
+	"fields": map[string]string{
+		"provider": "The model that answered: the lane member, as X-Corrallm-Served.",
+		"id":       "Only where the upstream sent no id: the request id (X-Corrallm-Request-Id). Either id finds the request at GET /api/v1/generation?id=.",
+	},
+}
+
+// withIdentity adds "provider" (the served model) and, on a completion
+// whose upstream sent no "id", "id" (the request id) as the first keys of
+// the top-level JSON object in b: a whole JSON body, or one SSE "data:"
+// line. Only a whole object is changed: a body over 2*costWindow, whose head
+// went out before its keys could all be read, gets none, so an upstream's
+// own provider is never doubled. Anything not an object goes through.
+func (c *costWriter) withIdentity(b []byte) []byte {
+	if c.provider == "" && c.requestID == "" {
+		return b
+	}
+	i := 0
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	if rest, ok := bytes.CutPrefix(b[i:], []byte("data:")); ok {
+		i = len(b) - len(rest)
+		for i < len(b) && (b[i] == ' ' || b[i] == '\t') {
+			i++
+		}
+	}
+	if i >= len(b) || b[i] != '{' {
+		return b
+	}
+	have, complete := topLevelKeys(b[i:])
+	if !complete {
+		return b
+	}
+	var add []string
+	if _, ok := have["provider"]; !ok && c.provider != "" {
+		v, _ := json.Marshal(c.provider)
+		add = append(add, `"provider":`+string(v))
+	}
+	if _, ok := have["id"]; !ok && c.requestID != "" {
+		if _, ok := have["choices"]; ok {
+			v, _ := json.Marshal(c.requestID)
+			add = append(add, `"id":`+string(v))
+		}
+	}
+	if len(add) == 0 {
+		return b
+	}
+	ins := strings.Join(add, ",")
+	if len(have) > 0 {
+		ins += ","
+	}
+	out := make([]byte, 0, len(b)+len(ins))
+	out = append(out, b[:i+1]...)
+	out = append(out, ins...)
+	return append(out, b[i+1:]...)
+}
+
+// topLevelKeys reads the keys of the JSON object b starts with. complete is
+// false when b ends (or breaks) before the object closes.
+func topLevelKeys(b []byte) (map[string]struct{}, bool) {
+	keys := map[string]struct{}{}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return keys, false
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return keys, false
+		}
+		k, ok := t.(string)
+		if !ok {
+			return keys, false
+		}
+		keys[k] = struct{}{}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return keys, false
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return keys, false
+	}
+	return keys, true
 }

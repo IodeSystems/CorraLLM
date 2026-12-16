@@ -676,6 +676,14 @@ var migrations = []string{
 	// upstream or build traces a request to it. '' on older rows: there is
 	// no honest value to backfill.
 	`ALTER TABLE activity ADD COLUMN served_digest TEXT NOT NULL DEFAULT ''`,
+	// upstream_id, upstream_model, streamed (2026-12-15): the reply's own
+	// "id" and "model" as the upstream sent them (not what corrallm added),
+	// and whether it was an event stream. GET /api/v1/generation finds a
+	// request by the body id its caller received, OpenRouter's way.
+	`ALTER TABLE activity ADD COLUMN upstream_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE activity ADD COLUMN upstream_model TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE activity ADD COLUMN streamed INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS idx_activity_upstream_id ON activity(upstream_id, ts) WHERE upstream_id <> ''`,
 }
 
 // dropStaleProbeTables removes a bench_probe_results created before A/B arms
@@ -1056,6 +1064,12 @@ type Activity struct {
 	// served backend's command and model files, or a remote upstream. ''
 	// when nothing answered, and on rows written before it was recorded.
 	ServedDigest string
+	// UpstreamID and UpstreamModel are the reply's own top-level "id" and
+	// "model", as the upstream sent them; Streamed is whether the reply was
+	// an event stream. '' / false when absent, and on older rows.
+	UpstreamID    string
+	UpstreamModel string
+	Streamed      bool
 	// Ticket identifies one caller's ATTEMPT across the rejections it took to
 	// get served — the caller's own request id, or one we minted when we first
 	// turned it away. Empty for a request that was never rejected and sent no
@@ -1152,13 +1166,13 @@ func (s *Store) InsertActivityID(a Activity) (int64, error) {
 		                       prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
 		                       ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
 		                       finish_reason, load_ms, retry_after_ms, ticket, reasoning_tokens, refused_by,
-		                       speed_source, note, zdr, served_digest)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       speed_source, note, zdr, served_digest, upstream_id, upstream_model, streamed)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.TS, a.Served, a.Requested, a.Placement, a.Key, a.SourceIP, a.Path, a.Status, a.DwellMS,
 		a.PromptTokens, a.CompletionTokens, a.CostUSD, a.QueuedMS, a.AudioBytes, a.Error,
 		a.TTFBMs, a.CachedTokens, a.PromptPerSec, a.PredictedPerSec,
 		a.FinishReason, a.LoadMS, a.RetryAfterMS, a.Ticket, reasoningCol(a), a.RefusedBy,
-		a.SpeedSource, a.Note, boolInt(a.ZDR), a.ServedDigest,
+		a.SpeedSource, a.Note, boolInt(a.ZDR), a.ServedDigest, a.UpstreamID, a.UpstreamModel, boolInt(a.Streamed),
 	)
 	if err != nil {
 		return 0, err
@@ -1263,7 +1277,8 @@ const activityDetailSelect = `SELECT id, ts, served, requested, placement, key, 
         prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
         ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
         COALESCE(p.req_body, ''), COALESCE(p.resp_body, ''), COALESCE(p.resp_headers, ''),
-        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note, zdr, served_digest
+        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note, zdr, served_digest,
+        upstream_id, upstream_model, streamed, refused_by, reasoning_tokens
  FROM activity LEFT JOIN activity_payload p ON p.activity_id = activity.id`
 
 func scanActivityDetail(row interface{ Scan(...any) error }) (Activity, error) {
@@ -1272,8 +1287,29 @@ func scanActivityDetail(row interface{ Scan(...any) error }) (Activity, error) {
 		&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 		&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error,
 		&a.TTFBMs, &a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.ReqBody, &a.RespBody, &a.RespHeaders,
-		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest)
+		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest,
+		&a.UpstreamID, &a.UpstreamModel, &a.Streamed, &a.RefusedBy, &a.ReasoningTokens)
+	a.ReasoningMeasured = a.ReasoningTokens >= 0
+	if !a.ReasoningMeasured {
+		a.ReasoningTokens = 0
+	}
 	return a, err
+}
+
+// ActivityByUpstreamID returns the request id (ticket) of the newest row
+// whose reply carried upstream id id: the body "id" a caller received.
+// Upstream ids are not promised unique (llama.cpp's are random, not
+// registered), so the newest wins. "" when none.
+func (s *Store) ActivityByUpstreamID(id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	var t string
+	err := s.db.QueryRow(`SELECT ticket FROM activity WHERE upstream_id = ? AND ticket <> '' ORDER BY ts DESC, id DESC LIMIT 1`, id).Scan(&t)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return t, err
 }
 
 // PruneActivity deletes activity rows older than beforeMS (retention), returning
@@ -1426,7 +1462,7 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 	const cols = `id, ts, served, requested, placement, key, source_ip, path, status, dwell_ms,
 	        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error, ttfb_ms,
 	        cached_tokens, prompt_per_sec, predicted_per_sec, finish_reason, load_ms, retry_after_ms,
-	        ticket, speed_source, note, zdr, served_digest`
+	        ticket, speed_source, note, zdr, served_digest, upstream_id, upstream_model, streamed`
 	q := `SELECT ` + cols + ` FROM activity`
 	wWhere, wArgs := w.ts()
 	// The window is a WHERE like any other filter, and it goes on first so the
@@ -1462,7 +1498,8 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 		if err := rows.Scan(&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 			&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error, &a.TTFBMs,
 			&a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.FinishReason, &a.LoadMS,
-			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest); err != nil {
+			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest,
+			&a.UpstreamID, &a.UpstreamModel, &a.Streamed); err != nil {
 			return nil, false, err
 		}
 		out = append(out, a)

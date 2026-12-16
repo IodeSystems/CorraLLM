@@ -187,6 +187,14 @@ func BuildGateway(router chi.Router, h *Handlers) (*gat.Gateway, error) {
 	}, h.ActivityByRequest)
 
 	gat.Register(humaAPI, g, huma.Operation{
+		OperationID: "generation",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/generation",
+		Summary:     "One generation in OpenRouter's shape ({\"data\":{...}}), by the reply body's id or the X-Corrallm-Request-Id: what answered, every attempt (provider_responses), tokens and cost. Metadata only.",
+		Tags:        []string{"observability"},
+	}, h.Generation)
+
+	gat.Register(humaAPI, g, huma.Operation{
 		OperationID: "utilization",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/utilization",
