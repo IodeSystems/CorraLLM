@@ -1,9 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/iodesystems/corrallm/internal/auth"
+	"github.com/iodesystems/corrallm/internal/config"
+	"github.com/iodesystems/corrallm/internal/proc"
+	"github.com/iodesystems/corrallm/internal/proxy"
+	"github.com/iodesystems/corrallm/internal/sched"
 	"github.com/iodesystems/corrallm/internal/store"
 )
 
@@ -45,5 +54,58 @@ func TestGenerationNobodyAnswered(t *testing.T) {
 	_ = json.Unmarshal(b, &m)
 	if v, ok := m["provider_name"]; !ok || v != nil {
 		t.Errorf("provider_name = %v (present %v), want null as OpenRouter", v, ok)
+	}
+}
+
+// A caller key sees its own requests and no one else's; an unknown or
+// missing key sees nothing; an admin sees all.
+func TestGenerationScopedToTheCallersKey(t *testing.T) {
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg := &config.Config{Keys: map[string]config.KeyPolicy{"alice": {}, "bob": {}}}
+	mgr := proc.NewManager(cfg)
+	t.Cleanup(mgr.Shutdown)
+	h := &Handlers{Store: st, Proxy: proxy.New(cfg, mgr, sched.New(), st)}
+	for _, a := range []store.Activity{
+		{TS: 1, Key: "alice", Ticket: "tkt_a", Served: "m", Status: 200, ServedDigest: "sha256:aa", UpstreamID: "chatcmpl-a", Path: "/v1/chat/completions"},
+		{TS: 2, Key: "bob", Ticket: "tkt_b", Served: "m", Status: 200, ServedDigest: "sha256:bb", Path: "/v1/chat/completions"},
+	} {
+		if err := st.InsertActivity(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keyCtx := auth.CallerKeyAuthContextForTest(context.Background())
+	get := func(ctx context.Context, in GenerationInput) (*GenerationOutput, int) {
+		out, err := h.Generation(ctx, &in)
+		if err == nil {
+			return out, 200
+		}
+		var se huma.StatusError
+		if errors.As(err, &se) {
+			return nil, se.GetStatus()
+		}
+		t.Fatalf("error %v", err)
+		return nil, 0
+	}
+	if out, c := get(keyCtx, GenerationInput{ID: "chatcmpl-a", CorrallmKey: "alice"}); c != 200 || out.Body.Data.RequestID != "tkt_a" {
+		t.Errorf("alice by her body id: %d", c)
+	}
+	if _, c := get(keyCtx, GenerationInput{ID: "tkt_a", Authorization: "Bearer alice"}); c != 200 {
+		t.Errorf("alice by bearer: %d, want 200", c)
+	}
+	if _, c := get(keyCtx, GenerationInput{ID: "tkt_a", CorrallmKey: "bob"}); c != 404 {
+		t.Errorf("bob asking for alice's: %d, want 404", c)
+	}
+	if _, c := get(keyCtx, GenerationInput{ID: "tkt_b", CorrallmKey: "mallory"}); c != 401 {
+		t.Errorf("unknown key: %d, want 401", c)
+	}
+	if _, c := get(keyCtx, GenerationInput{ID: "tkt_b"}); c != 401 {
+		t.Errorf("no key: %d, want 401", c)
+	}
+	if _, c := get(context.Background(), GenerationInput{ID: "tkt_b"}); c != 200 {
+		t.Errorf("admin (no caller-key mark): %d, want 200", c)
 	}
 }

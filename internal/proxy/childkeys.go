@@ -759,3 +759,21 @@ func (p *Proxy) childKeyView(k childKey) childKeyBody {
 	}
 	return out
 }
+
+// AuthenticateCaller resolves the caller key in h (X-Corrallm-Key, else the
+// Authorization bearer) as the inference routes do, for a /api route a key
+// may call on its own behalf (GET /api/v1/generation). It returns the key
+// activity rows record for that caller, or why the key is refused: revoked,
+// or not one corrallm knows. Unlike inference, an unknown key is never let
+// through, whatever unknownKeys.allow says: unknown callers share no
+// identity a record could belong to.
+func (p *Proxy) AuthenticateCaller(h http.Header) (key, refused string) {
+	c := p.resolveCaller(callerKey(&http.Request{Header: h}))
+	if msg := p.revokedKey(c); msg != "" {
+		return "", msg
+	}
+	if !c.Recognized || c.Key == "" {
+		return "", "a caller key corrallm knows is required (X-Corrallm-Key, or Authorization: Bearer)"
+	}
+	return c.Key, ""
+}

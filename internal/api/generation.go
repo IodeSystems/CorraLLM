@@ -12,17 +12,22 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/iodesystems/corrallm/internal/auth"
 	"github.com/iodesystems/corrallm/internal/store"
 )
 
 // GenerationInput is OpenRouter's query: one id.
 type GenerationInput struct {
 	ID string `query:"id" required:"true" maxLength:"256" doc:"The reply body's id, or the X-Corrallm-Request-Id."`
+	// A caller key (without an admin credential) sees only its own requests.
+	CorrallmKey   string `header:"X-Corrallm-Key" doc:"A caller key: answers only for that key's requests. Or send it as Authorization: Bearer."`
+	Authorization string `header:"Authorization" hidden:"true"`
 }
 
 // GenerationProviderResponse is one attempt: an answer, a refusal, a fail-over.
@@ -67,8 +72,24 @@ type GenerationOutput struct {
 	}
 }
 
-// Generation looks a request up by its body id or request id.
+// Generation looks a request up by its body id or request id. An admin (or a
+// dashboard session) sees any request; a caller key, only its own: another
+// key's id answers 404, as an unknown one does, so existence is not told.
 func (h *Handlers) Generation(ctx context.Context, in *GenerationInput) (*GenerationOutput, error) {
+	ownKey := ""
+	if auth.CallerKeyAuth(ctx) {
+		if h.Proxy == nil {
+			return nil, huma.Error401Unauthorized("a caller key corrallm knows is required")
+		}
+		hdr := http.Header{}
+		hdr.Set("X-Corrallm-Key", in.CorrallmKey)
+		hdr.Set("Authorization", in.Authorization)
+		key, refused := h.Proxy.AuthenticateCaller(hdr)
+		if refused != "" {
+			return nil, huma.Error401Unauthorized(refused)
+		}
+		ownKey = key
+	}
 	rows, err := h.Store.ActivityByTicket(in.ID, activityByRequestLimit)
 	if err != nil {
 		return nil, err
@@ -80,6 +101,14 @@ func (h *Handlers) Generation(ctx context.Context, in *GenerationInput) (*Genera
 		}
 		if rows, err = h.Store.ActivityByTicket(t, activityByRequestLimit); err != nil {
 			return nil, err
+		}
+	}
+	if ownKey != "" {
+		for _, a := range rows {
+			if a.Key != ownKey {
+				rows = nil
+				break
+			}
 		}
 	}
 	if len(rows) == 0 {

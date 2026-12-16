@@ -11,6 +11,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -84,6 +85,24 @@ func selfAuthenticating(path string) bool {
 
 const leasePath = "/api/v1/leases"
 
+// callerKeyPaths are the /api routes a gateway caller key may read on its own
+// behalf when the request carries no admin credential: the handler then
+// authenticates the key and answers only for that key's requests. GET only.
+var callerKeyPaths = map[string]bool{
+	"/api/v1/generation": true,
+}
+
+type callerKeyAuthKey struct{}
+
+// CallerKeyAuth reports that the middleware let r through to a callerKeyPaths
+// handler with no admin or session identity: the handler must authenticate a
+// caller key and scope its answer to it. False under --insecure (no gate) and
+// for an admin or session caller.
+func CallerKeyAuth(ctx context.Context) bool {
+	v, _ := ctx.Value(callerKeyAuthKey{}).(bool)
+	return v
+}
+
 // Middleware gates /api/ requests on the admin token (Authorization: Bearer, or
 // the CookieName cookie) or, when sso is non-nil, a valid SSO session cookie.
 // All other paths pass through untouched, as do the agent routes, which verify
@@ -120,6 +139,10 @@ func Middleware(token string, sso *SSO) func(http.Handler) http.Handler {
 					return
 				}
 				next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))
+				return
+			}
+			if callerKeyPaths[r.URL.Path] && r.Method == http.MethodGet {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKeyAuthKey{}, true)))
 				return
 			}
 			w.Header().Set("WWW-Authenticate", `Bearer realm="corrallm"`)
@@ -173,4 +196,10 @@ func sameOrigin(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// CallerKeyAuthContextForTest marks ctx as the middleware does for a caller
+// key on a callerKeyPaths route. For other packages' tests.
+func CallerKeyAuthContextForTest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, callerKeyAuthKey{}, true)
 }
