@@ -189,6 +189,7 @@ type Process struct {
 	// tuning fired, and that difference was previously only visible by reading
 	// the live process's argv.
 	spawnedCmd string
+	cmdDigest  string // CmdDigest of spawnedCmd, set on first use (digest.go)
 	// configCmd is the model's cmd as CONFIGURED when this process was
 	// spawned (before ${tool:} expansion and tuning). A restart compares it
 	// with the current config to tell whether a reload landed after the spawn.

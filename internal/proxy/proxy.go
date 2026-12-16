@@ -1408,6 +1408,10 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// window handled the request — and a latency figure that could have come
 		// from either of two placements is not a measurement of anything.
 		placement := pr.Placement()
+		// What answered, beyond its name: set on the reply and the row only
+		// once an upstream has responded (answered below), as HeaderServed.
+		digest := servedDigest(backend, pr)
+		answered := false
 		loadMS += time.Since(loadStart).Milliseconds() // ~0 when already resident
 		if err != nil {
 			release()
@@ -1552,6 +1556,12 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 			resp.Header.Del(HeaderRequestID)
 			resp.Header.Del(HeaderZDR) // an upstream corrallm's; ours is on w
 			resp.Header.Set(HeaderServed, name)
+			answered = true
+			if digest != "" {
+				resp.Header.Set(HeaderServedDigest, digest)
+			} else {
+				resp.Header.Del(HeaderServedDigest) // an upstream corrallm's names its own backend
+			}
 			resp.Header.Del(HeaderSlot) // an upstream corrallm's slot is not ours
 			if v := lease.header(); v != "" {
 				resp.Header.Set(HeaderSlot, v)
@@ -2045,7 +2055,8 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		act := store.Activity{
 			KV:     kv,
 			Served: name, Requested: served, Placement: placement, Key: key, Path: r.URL.Path, Status: status,
-			DwellMS: time.Since(start).Milliseconds(), PromptTokens: u.PromptTokens,
+			ServedDigest: answeredDigest(answered, digest),
+			DwellMS:      time.Since(start).Milliseconds(), PromptTokens: u.PromptTokens,
 			CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens,
 			PromptPerSec: u.PromptPerSec, PredictedPerSec: u.PredictedPerSec, SpeedSource: speedSource,
 			CostUSD: costUSD, QueuedMS: queuedMS, LoadMS: loadMS,
@@ -3755,16 +3766,17 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"response_headers": map[string]any{
 			"description": "Set on every inference reply, streamed or not. Join a reply to its activity row on X-Corrallm-Request-Id = activity.ticket (the row id does not exist until the request ends). corrallm sets no CORS headers; a CORS layer in front of it must list these in Access-Control-Expose-Headers for a browser to read them.",
 			"headers": map[string]string{
-				HeaderRequested:   "The model, alias or lane name the request asked for (activity.requested). On every reply, refusals included.",
-				HeaderServed:      "The model that answered (activity.served): for a lane, the member whose response this is — a member that refused and was failed over is never named. Absent when no model answered. The body's `model` is the upstream's own and is not rewritten.",
-				HeaderRequestID:   "The request's id, stored in activity.ticket on every row the request writes: yours if you sent X-Corrallm-Request-Id or X-Request-Id, else one corrallm minted. On a 429 it equals X-Corrallm-Ticket.",
-				HeaderQueuedMS:    "Milliseconds blocked in admission control, summed across every backend tried.",
-				HeaderLoadMS:      "Milliseconds waiting for a backend to become resident (0 when it was loaded).",
-				HeaderTTFBMS:      "Milliseconds from dispatch upstream to the upstream's response headers.",
-				HeaderTranscodeMS: "Milliseconds corrallm spent converting an audio upload (0 when none was needed).",
-				HeaderSlot:        "The llama.cpp slot the reply runs on, `<instance>/<id_slot>` (split on the last `/`; instance = the backend process, unique across backends and hosts). Only for models with slotAffinity or slotAwareDequeue, and only when the slot is chosen before the reply starts. Informational: no client needs it. With slotAwareDequeue a freed slot goes first to a queued turn whose previous turn ran on it, so a client running many sessions may use it to keep a request queued per slot.",
-				HeaderGroupDenied: "A priority group the credential asked for and did not get; the request was served in the key's own group. Absent otherwise.",
-				HeaderZDR:         "1 when the request ran under zero data retention (see zdr), refusals included. Absent otherwise.",
+				HeaderRequested:    "The model, alias or lane name the request asked for (activity.requested). On every reply, refusals included.",
+				HeaderServed:       "The model that answered (activity.served): for a lane, the member whose response this is — a member that refused and was failed over is never named. Absent when no model answered. The body's `model` is the upstream's own and is not rewritten.",
+				HeaderServedDigest: "What answered beyond its name, `sha256:<16 hex>` (activity.served_digest): for a backend corrallm runs, its spawned command — which pins the tool build — plus the path, size and modification time of each model file on it (not a content hash); for a remote upstream, its URL and model. Changes when the build, the weights or the command change. Set exactly when X-Corrallm-Served is; on a stream, a late `: x-corrallm-served-digest:` comment when the headers went first.",
+				HeaderRequestID:    "The request's id, stored in activity.ticket on every row the request writes: yours if you sent X-Corrallm-Request-Id or X-Request-Id, else one corrallm minted. On a 429 it equals X-Corrallm-Ticket.",
+				HeaderQueuedMS:     "Milliseconds blocked in admission control, summed across every backend tried.",
+				HeaderLoadMS:       "Milliseconds waiting for a backend to become resident (0 when it was loaded).",
+				HeaderTTFBMS:       "Milliseconds from dispatch upstream to the upstream's response headers.",
+				HeaderTranscodeMS:  "Milliseconds corrallm spent converting an audio upload (0 when none was needed).",
+				HeaderSlot:         "The llama.cpp slot the reply runs on, `<instance>/<id_slot>` (split on the last `/`; instance = the backend process, unique across backends and hosts). Only for models with slotAffinity or slotAwareDequeue, and only when the slot is chosen before the reply starts. Informational: no client needs it. With slotAwareDequeue a freed slot goes first to a queued turn whose previous turn ran on it, so a client running many sessions may use it to keep a request queued per slot.",
+				HeaderGroupDenied:  "A priority group the credential asked for and did not get; the request was served in the key's own group. Absent otherwise.",
+				HeaderZDR:          "1 when the request ran under zero data retention (see zdr), refusals included. Absent otherwise.",
 			},
 		},
 		// How corrallm tells one conversation from another (activity row,
@@ -4082,6 +4094,26 @@ func isSensitive(r *http.Request) bool {
 // share one Process, so pr.Target.Model is whichever of them happened to spawn
 // it — routing every later request to that one's upstream. A diarize request
 // answered as `tts` is how this first showed up.
+// servedDigest is HeaderServedDigest's value for backend served by pr: the
+// spawned command's digest, else a remote upstream's.
+func servedDigest(backend config.Model, pr *proc.Process) string {
+	if d := pr.CmdDigest(); d != "" {
+		return d
+	}
+	url := ""
+	if pr != nil && pr.Target != nil && pr.Target.URL != nil {
+		url = pr.Target.URL.Redacted()
+	}
+	return proc.UpstreamDigest(url, upstreamID(backend, pr))
+}
+
+func answeredDigest(answered bool, digest string) string {
+	if !answered {
+		return ""
+	}
+	return digest
+}
+
 func upstreamID(backend config.Model, pr *proc.Process) string {
 	if backend.Upstream != "" {
 		return backend.Upstream

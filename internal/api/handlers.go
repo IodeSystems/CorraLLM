@@ -234,6 +234,8 @@ type ActivityRecord struct {
 	QueuedMS         int64   `json:"queuedMs" doc:"Time queued before admission/reject, milliseconds."`
 	RetryAfterMS     int64   `json:"retryAfterMs" doc:"The Retry-After we promised this caller on a 429, milliseconds; 0 when no promise was made. ts + retryAfterMs is when we told them to come back."`
 	ZDR              bool    `json:"zdr" doc:"The request ran under zero data retention: no payload was stored, only this metadata."`
+	RequestID        string  `json:"requestId" doc:"The X-Corrallm-Request-Id the caller received: its own request id, or the tkt_ one corrallm minted. One id is one attempt across its rejections and fail-overs."`
+	ServedDigest     string  `json:"servedDigest" doc:"What answered beyond its name (X-Corrallm-Served-Digest): sha256 of the served backend's command and model files (path, size, mtime), or of a remote upstream's URL and model. Empty when nothing answered and on rows before it was recorded."`
 }
 
 // RecentActivityOutput is the newest-first activity list, one page of it.
@@ -292,6 +294,8 @@ func (h *Handlers) RecentActivity(_ context.Context, in *RecentActivityInput) (*
 			QueuedMS:         a.QueuedMS,
 			RetryAfterMS:     a.RetryAfterMS,
 			ZDR:              a.ZDR,
+			RequestID:        a.Ticket,
+			ServedDigest:     a.ServedDigest,
 		})
 	}
 	return out, nil
@@ -329,7 +333,13 @@ func (h *Handlers) ActivityDetail(ctx context.Context, in *ActivityDetailInput) 
 		return nil, huma.Error404NotFound("no such activity row")
 	}
 	out := &ActivityDetailOutput{}
-	out.Body.Record = ActivityDetailRecord{
+	out.Body.Record = detailRecord(a)
+	return out, nil
+}
+
+// detailRecord is a's API shape, payloads included.
+func detailRecord(a store.Activity) ActivityDetailRecord {
+	return ActivityDetailRecord{
 		ActivityRecord: ActivityRecord{
 			ID: a.ID, TS: a.TS, Served: a.Served, Placement: a.Placement,
 			Key: a.Key, SourceIP: a.SourceIP, Path: a.Path,
@@ -339,10 +349,46 @@ func (h *Handlers) ActivityDetail(ctx context.Context, in *ActivityDetailInput) 
 			CostUSD: a.CostUSD, AudioBytes: a.AudioBytes,
 			Error: a.Error, TTFBMs: a.TTFBMs, FinishReason: a.FinishReason, QueuedMS: a.QueuedMS,
 			RetryAfterMS: a.RetryAfterMS, ZDR: a.ZDR,
+			RequestID: a.Ticket, ServedDigest: a.ServedDigest,
 		},
 		ReqBody:     a.ReqBody,
 		RespBody:    a.RespBody,
 		RespHeaders: a.RespHeaders,
+	}
+}
+
+// ActivityByRequestInput selects a request's rows by its request id.
+type ActivityByRequestInput struct {
+	ID string `query:"id" required:"true" doc:"The X-Corrallm-Request-Id the caller received (its own request id, or a tkt_ id corrallm minted)."`
+}
+
+// ActivityByRequestOutput is every row of one request id, oldest first.
+type ActivityByRequestOutput struct {
+	Body struct {
+		Records []ActivityDetailRecord `json:"records" doc:"Oldest first: each rejection, fail-over and the answer of one attempt. The row with a servedDigest is the one that answered. Under ZDR the payload fields are empty."`
+	}
+}
+
+// activityByRequestLimit bounds one id's rows: an attempt is a handful.
+const activityByRequestLimit = 200
+
+// ActivityByRequest looks up a request by the id its caller received, for an
+// audit tracing a reply to the backend, build and weights that served it.
+func (h *Handlers) ActivityByRequest(ctx context.Context, in *ActivityByRequestInput) (*ActivityByRequestOutput, error) {
+	// Payloads are users' prompts and replies: admins only, as ActivityDetail.
+	if err := requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := h.Store.ActivityByTicket(in.ID, activityByRequestLimit)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, huma.Error404NotFound("no activity for that request id (it may be older than the activity retention)")
+	}
+	out := &ActivityByRequestOutput{}
+	for _, a := range rows {
+		out.Body.Records = append(out.Body.Records, detailRecord(a))
 	}
 	return out, nil
 }

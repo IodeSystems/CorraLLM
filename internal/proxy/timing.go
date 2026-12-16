@@ -63,6 +63,13 @@ const (
 	// The reply body's `model` is whatever the upstream wrote and is left
 	// alone; this header is corrallm's statement, not the backend's.
 	HeaderServed = "X-Corrallm-Served"
+	// HeaderServedDigest identifies WHAT answered beyond the model's name:
+	// "sha256:<16 hex>" of the served backend's command (which pins the tool
+	// build) and the path, size and mtime of the model files on it, or of a
+	// remote upstream's URL and model (proc.CmdDigest, proc.UpstreamDigest).
+	// Set exactly when HeaderServed is, and stored as activity.served_digest,
+	// so an audit can trace a request to the build and weights that served it.
+	HeaderServedDigest = "X-Corrallm-Served-Digest"
 	// HeaderSlot is the llama.cpp slot the reply runs on, "<instance>/<id_slot>"
 	// (split on the LAST "/"): instance is the backend process, so the value is
 	// unique across backends and hosts and changes when the backend restarts.

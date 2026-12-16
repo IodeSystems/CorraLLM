@@ -670,6 +670,12 @@ var migrations = []string{
 	// prev_body_bytes (2026-11-26): the previous turn's body size, for the next-turn KV estimate.
 	`ALTER TABLE activity_kv ADD COLUMN prev_body_bytes INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS idx_activity_kv_ts ON activity_kv(ts, served)`,
+	// served_digest (2026-12-15): WHAT answered, beyond the model's name — the
+	// spawned command (which pins the tool build) and the model files on it,
+	// or a remote upstream's URL and model. An audit of a compromised
+	// upstream or build traces a request to it. '' on older rows: there is
+	// no honest value to backfill.
+	`ALTER TABLE activity ADD COLUMN served_digest TEXT NOT NULL DEFAULT ''`,
 }
 
 // dropStaleProbeTables removes a bench_probe_results created before A/B arms
@@ -1046,6 +1052,10 @@ type Activity struct {
 	// when" and — by comparing against the caller's next request — whether the
 	// estimate was honest.
 	RetryAfterMS int64
+	// ServedDigest identifies WHAT answered (proxy.HeaderServedDigest): the
+	// served backend's command and model files, or a remote upstream. ''
+	// when nothing answered, and on rows written before it was recorded.
+	ServedDigest string
 	// Ticket identifies one caller's ATTEMPT across the rejections it took to
 	// get served — the caller's own request id, or one we minted when we first
 	// turned it away. Empty for a request that was never rejected and sent no
@@ -1142,13 +1152,13 @@ func (s *Store) InsertActivityID(a Activity) (int64, error) {
 		                       prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
 		                       ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
 		                       finish_reason, load_ms, retry_after_ms, ticket, reasoning_tokens, refused_by,
-		                       speed_source, note, zdr)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       speed_source, note, zdr, served_digest)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.TS, a.Served, a.Requested, a.Placement, a.Key, a.SourceIP, a.Path, a.Status, a.DwellMS,
 		a.PromptTokens, a.CompletionTokens, a.CostUSD, a.QueuedMS, a.AudioBytes, a.Error,
 		a.TTFBMs, a.CachedTokens, a.PromptPerSec, a.PredictedPerSec,
 		a.FinishReason, a.LoadMS, a.RetryAfterMS, a.Ticket, reasoningCol(a), a.RefusedBy,
-		a.SpeedSource, a.Note, boolInt(a.ZDR),
+		a.SpeedSource, a.Note, boolInt(a.ZDR), a.ServedDigest,
 	)
 	if err != nil {
 		return 0, err
@@ -1220,19 +1230,49 @@ func reasoningCol(a Activity) int {
 // (P10b/P10c — the detail modal). The list query (RecentActivity) omits payloads
 // to stay lean; this fetches them on demand.
 func (s *Store) ActivityByID(id int64) (Activity, error) {
+	return scanActivityDetail(s.db.QueryRow(activityDetailSelect+` WHERE id = ?`, id))
+}
+
+// ActivityByTicket returns every activity record of one request id (the
+// X-Corrallm-Request-Id a caller received: its own id, or the tkt_ one
+// corrallm minted), oldest first, payloads included as ActivityByID. One id
+// is one attempt across the rejections and fail-overs it took, so there can
+// be several rows; the served one is the row with a ServedDigest. At most
+// limit rows.
+func (s *Store) ActivityByTicket(ticket string, limit int) ([]Activity, error) {
+	if ticket == "" {
+		return nil, nil
+	}
+	rows, err := s.db.Query(activityDetailSelect+` WHERE ticket = ? ORDER BY ts, id LIMIT ?`, ticket, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Activity
+	for rows.Next() {
+		a, err := scanActivityDetail(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+const activityDetailSelect = `SELECT id, ts, served, requested, placement, key, source_ip, path, status, dwell_ms,
+        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
+        ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
+        COALESCE(p.req_body, ''), COALESCE(p.resp_body, ''), COALESCE(p.resp_headers, ''),
+        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note, zdr, served_digest
+ FROM activity LEFT JOIN activity_payload p ON p.activity_id = activity.id`
+
+func scanActivityDetail(row interface{ Scan(...any) error }) (Activity, error) {
 	var a Activity
-	err := s.db.QueryRow(
-		`SELECT id, ts, served, requested, placement, key, source_ip, path, status, dwell_ms,
-		        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error,
-		        ttfb_ms, cached_tokens, prompt_per_sec, predicted_per_sec,
-		        COALESCE(p.req_body, ''), COALESCE(p.resp_body, ''), COALESCE(p.resp_headers, ''),
-		        finish_reason, load_ms, retry_after_ms, ticket, speed_source, note, zdr
-		 FROM activity LEFT JOIN activity_payload p ON p.activity_id = activity.id
-		 WHERE id = ?`, id).Scan(
+	err := row.Scan(
 		&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 		&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error,
 		&a.TTFBMs, &a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.ReqBody, &a.RespBody, &a.RespHeaders,
-		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR)
+		&a.FinishReason, &a.LoadMS, &a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest)
 	return a, err
 }
 
@@ -1386,7 +1426,7 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 	const cols = `id, ts, served, requested, placement, key, source_ip, path, status, dwell_ms,
 	        prompt_tokens, completion_tokens, cost_usd, queued_ms, audio_bytes, error, ttfb_ms,
 	        cached_tokens, prompt_per_sec, predicted_per_sec, finish_reason, load_ms, retry_after_ms,
-	        ticket, speed_source, note, zdr`
+	        ticket, speed_source, note, zdr, served_digest`
 	q := `SELECT ` + cols + ` FROM activity`
 	wWhere, wArgs := w.ts()
 	// The window is a WHERE like any other filter, and it goes on first so the
@@ -1422,7 +1462,7 @@ func (s *Store) RecentActivityPage(w Window, limit, offset int, served, key, pla
 		if err := rows.Scan(&a.ID, &a.TS, &a.Served, &a.Requested, &a.Placement, &a.Key, &a.SourceIP, &a.Path, &a.Status, &a.DwellMS,
 			&a.PromptTokens, &a.CompletionTokens, &a.CostUSD, &a.QueuedMS, &a.AudioBytes, &a.Error, &a.TTFBMs,
 			&a.CachedTokens, &a.PromptPerSec, &a.PredictedPerSec, &a.FinishReason, &a.LoadMS,
-			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR); err != nil {
+			&a.RetryAfterMS, &a.Ticket, &a.SpeedSource, &a.Note, &a.ZDR, &a.ServedDigest); err != nil {
 			return nil, false, err
 		}
 		out = append(out, a)

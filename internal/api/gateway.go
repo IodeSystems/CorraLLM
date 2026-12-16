@@ -179,6 +179,14 @@ func BuildGateway(router chi.Router, h *Handlers) (*gat.Gateway, error) {
 	}, h.ActivityDetail)
 
 	gat.Register(humaAPI, g, huma.Operation{
+		OperationID: "activityByRequest",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/activity/by-request",
+		Summary:     "Every activity row of one request id (X-Corrallm-Request-Id), payloads included, oldest first: which backend, build and weights served it (servedDigest).",
+		Tags:        []string{"observability"},
+	}, h.ActivityByRequest)
+
+	gat.Register(humaAPI, g, huma.Operation{
 		OperationID: "utilization",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/utilization",
