@@ -3220,8 +3220,14 @@ func (p *Proxy) serveModels(w http.ResponseWriter, req *http.Request, only strin
 		// Remote: served by a host we do not run (no local process, non-loopback
 		// target). Kind stays "model" — it IS a model, and clients filter on
 		// kind to separate models from lanes — so the distinction rides here.
-		Remote        bool     `json:"remote,omitempty"`
-		Members       []string `json:"members,omitempty"`        // lane member model names, in fallback order
+		Remote  bool     `json:"remote,omitempty"`
+		Members []string `json:"members,omitempty"` // lane member model names, in fallback order
+		// ZDR: a zero-data-retention request (zdr.go) may be served here. A
+		// model: zdrEligible (local and not logging prompts, or a remote that
+		// declares ZDR). A lane: some member is; ZDRMembers names them, in
+		// fallback order, since a ZDR request routes only to those.
+		ZDR           bool     `json:"zdr"`
+		ZDRMembers    []string `json:"zdr_members,omitempty"`
 		Persistent    bool     `json:"persistent,omitempty"`     // pinned + preloaded
 		ContextLength int      `json:"context_length,omitempty"` // one request's window: n_ctx (if resident), capped by contextPerRequest
 		Slots         int      `json:"slots,omitempty"`          // admission concurrency the scheduler grants (AdmitSlots): config maxConcurrent, else the backend's total_slots
@@ -3284,6 +3290,7 @@ func (p *Proxy) serveModels(w http.ResponseWriter, req *http.Request, only strin
 			ID: name, Object: "model", Created: p.started, OwnedBy: "corrallm",
 			State: "absent", Quality: mc.Quality, Type: mc.Type, Kind: "model",
 			Persistent:     mc.Persistent,
+			ZDR:            zdrEligible(mc),
 			Slots:          p.AdmitSlots(name, mc), // what sched.Admit grants (see admit)
 			Aliases:        mc.Aliases,
 			Modalities:     mc.EffectiveModalities(name, p.cost.IsAudioType(mc.Type)),
@@ -3338,8 +3345,12 @@ func (p *Proxy) serveModels(w http.ResponseWriter, req *http.Request, only strin
 		var reasoning *modelReasoning
 		laneCtx := 0
 		capability, state := "chat", "absent"
+		var zdrMembers []string
 		for i, c := range cands {
 			members = append(members, c.Name)
+			if zdrEligible(c.Model) {
+				zdrMembers = append(zdrMembers, c.Name)
+			}
 			if i == 0 {
 				capability = config.ModelCapability(c.Model)
 				reasoning = reasoningOf(c.Model)
@@ -3376,6 +3387,7 @@ func (p *Proxy) serveModels(w http.ResponseWriter, req *http.Request, only strin
 			State: state, Quality: config.MaxQuality(cands), Kind: "lane",
 			Members: members, Slots: laneSlots, CacheSlots: laneCache, CacheSlotsTypical: laneTypical, Modalities: modalities, Outputs: outputs, OutputFormats: outputFormats, Capability: capability,
 			modelReasoning: reasoning, ContextLength: laneCtx,
+			ZDR: len(zdrMembers) > 0, ZDRMembers: zdrMembers,
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
