@@ -755,6 +755,9 @@ func (p *Proxy) Mount(mux interface {
 	// interactive work has headroom against saturating batch. Short, renewable,
 	// auto-expiring. POST create/renew, DELETE release, GET list.
 	mux.Handle("/v1/reservations", http.HandlerFunc(p.handleReservations))
+	// /v1/cache/class re-classes a session's conversations on the running
+	// local backends: a finished session releases them (cacheclass.go).
+	mux.Handle("/v1/cache/class", http.HandlerFunc(p.handleCacheClass))
 	// /v1/keys: a configured key mints and manages child keys, each with a
 	// share of its allocation (childkeys.go).
 	mux.Handle("/v1/keys", http.HandlerFunc(p.handleKeys))
@@ -3712,6 +3715,8 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"curl": fmt.Sprintf("curl -sS %s/v1/models", base)}},
 		{"/v1/capabilities", "GET", "meta", nil, nil, "This manifest.", nil, false,
 			map[string]any{"curl": fmt.Sprintf("curl -sS %s/v1/capabilities", base)}},
+		{"/v1/cache/class", "POST", "meta", nil, nil, "Re-class a session's conversations in the running local backends' conversation caches: {\"session\": id} (or {\"tag\": hex}), class ephemeral (default: a release, its parks leave first and are never written to disk), normal or protected with protect_s (at most 1800). Requests choose a class with X-Cache-Class / X-Cache-Protect / X-Cache-Tag, passed to local backends only.", nil, false,
+			jsonExample("/v1/cache/class", map[string]any{"session": "my-session", "class": "ephemeral"})},
 		{"/v1/reservations", "POST", "meta", nil, nil, "Reserve slots on a model for your lane so interactive work has headroom against saturating batch. Short-lived (max 5m) and must be renewed by re-POSTing (heartbeat); auto-expires. DELETE ?model= to release; GET to list.", nil, false,
 			map[string]any{
 				"curl": fmt.Sprintf("curl -sS %s/v1/reservations -H 'Authorization: Bearer <key>' -H 'Content-Type: application/json' -d '{\"model\":\"%s\",\"slots\":1,\"ttl\":\"5m\"}'", base, chatM),
@@ -3846,6 +3851,7 @@ var routeContentTypes = func() map[string]struct{ in, out []string } {
 		"/v1/models":               {nil, []string{js}},
 		"/v1/capabilities":         {nil, []string{js}},
 		"/v1/reservations":         {[]string{js}, []string{js}},
+		"/v1/cache/class":          {[]string{js}, []string{js}},
 		"/v1/keys":                 {[]string{js}, []string{js}},
 		"/v1/access-requests":      {[]string{js}, []string{js}},
 		"/v1/files":                {[]string{mp}, []string{js, "application/octet-stream"}},
@@ -4233,6 +4239,8 @@ func newReverseProxy(t *config.ProxyTarget) *httputil.ReverseProxy {
 			}
 			// corrallm's own ask (P67); it means nothing upstream.
 			req.Header.Del(config.HeaderGuardrails)
+			// a local backend's cache class; nothing a remote provider should see
+			stripCacheClass(req, t)
 			if t.API == config.APIAnthropic {
 				// Required on every Messages call. A default only: the caller's
 				// own (passthrough), then a version pinned in the config's

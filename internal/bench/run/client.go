@@ -1,6 +1,7 @@
 package run
 
 import (
+	"net/http"
 	"os"
 	"sync/atomic"
 	"time"
@@ -68,6 +69,12 @@ func stageQueueWait() func() time.Duration {
 func NewBenchClient(baseURL, apiKeyEnv, model string) *llm.Client {
 	c := llm.NewClient(baseURL, os.Getenv(apiKeyEnv), model)
 	c.RetryBudget = -1 // negative = unbounded; see llm.Client.retryBudget
+	// A benchmark's conversations are ephemeral in the backend's conversation
+	// cache: they leave it first and are never written to its disk tier, so a
+	// run on a busy box does not evict the conversations of the work it shares
+	// the box with (Basalt's cache classes; other backends ignore the header,
+	// and corrallm keeps it from remote providers).
+	c.Header = http.Header{"X-Cache-Class": []string{"ephemeral"}}
 	c.OnRetry = func(e llm.RetryEvent) {
 		// Only backpressure. A 5xx retry is the server being broken, and its
 		// backoff is part of what the run cost — subtracting it would hide a
