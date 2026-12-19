@@ -286,6 +286,22 @@ applied_dir() {
 #
 # A tree patched before the record existed has no applied_dir; it falls back to
 # reverting every current patch that reverses, the old rule.
+# patch_added_files lists the paths a patch creates (its `--- /dev/null` files).
+patch_added_files() {
+    awk '/^--- \/dev\/null/{n=1;next} n&&/^\+\+\+ b\//{print substr($0,7)} {n=0}' "$1"
+}
+
+# unapply_one reverses one patch and drops the index entries apply_patches made
+# for the files it created, so the tree reads clean again.
+unapply_one() {
+    local dir=$1 f=$2 p
+    (cd "$dir" && git apply -R "$f") || return 1
+    while IFS= read -r p; do
+        [ -n "$p" ] && (cd "$dir" && git rm -q --cached --ignore-unmatch -- "$p" >/dev/null 2>&1)
+    done < <(patch_added_files "$f")
+    return 0
+}
+
 unapply_patches() {
     local dir=$1 f ad
     [ -d "$dir" ] || return 0
@@ -294,7 +310,7 @@ unapply_patches() {
         while IFS= read -r f; do
             [ -n "$f" ] || continue
             if (cd "$dir" && git apply -R --check "$f" >/dev/null 2>&1); then
-                (cd "$dir" && git apply -R "$f")
+                unapply_one "$dir" "$f"
             fi
         done < <(patch_files | tac)
         return 0
@@ -302,7 +318,7 @@ unapply_patches() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         if (cd "$dir" && git apply -R --check "$f" >/dev/null 2>&1); then
-            (cd "$dir" && git apply -R "$f") && rm -f "$f"
+            unapply_one "$dir" "$f" && rm -f "$f"
         fi
     done < <(find "$ad" -maxdepth 1 -name '*.patch' -type f 2>/dev/null | LC_ALL=C sort | tac)
 }
@@ -320,7 +336,10 @@ apply_patches() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         if (cd "$dir" && git apply --check "$f" >/dev/null 2>&1); then
-            (cd "$dir" && git apply "$f") || return 1
+            # --intent-to-add: a file the patch creates is known to the index, so the
+            # build's `git clean -xdf` keeps it (without it a patch's new file was
+            # deleted before the compile, and the build shipped without it)
+            (cd "$dir" && git apply --intent-to-add "$f") || return 1
             cp "$f" "$ad/" || return 1
             say "    applied  $(basename "$f")"
         elif (cd "$dir" && git apply -R --check "$f" >/dev/null 2>&1); then
