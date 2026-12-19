@@ -47,6 +47,8 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/iodesystems/agentkit v0.43.0 h1:qF+j8o900EDAAd8k0opg4lRuznUlpjy2I5J5IYOf+no=
 github.com/iodesystems/agentkit v0.43.0/go.mod h1:QknznlQRmU0Ywotk64RrZVAYKH+8HBw4Uhfg2HdQ8As=
+github.com/iodesystems/agentkit/adapt v0.1.0 h1:qUB5jIa3mKzO3D5oJHRtQZCAaxf4ktkOQK0tfbkxH6M=
+github.com/iodesystems/agentkit/adapt v0.1.0/go.mod h1:uXZc/HkNLjw4XwGZm90itzpjSSiuHoppmk+nbBeB8YA=
 github.com/iodesystems/gwag/v2 v2.1.2 h1:X7hKESbgxDLqN0cWtChE2LlQrlB5BBayIFnUbnBPoyc=
 github.com/iodesystems/gwag/v2 v2.1.2/go.mod h1:DhwtM+vBI1xKDCmJf5Up85GwhBoSZI3mSrYSCwXRqHk=
 github.com/iodesystems/openai-claude-api-shim v0.6.0 h1:pI+UOTbiHZkmoS0VpusJfYmZC4jxv9arN1e/cUZaLlg=
