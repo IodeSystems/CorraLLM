@@ -18,7 +18,7 @@
 #     .venv the launcher falls back to the system python3, which has none of
 #     numpy/jinja2/regex and dies at import.
 #  3. A BUILD CONTAINS A CHOSEN SET OF MODELS (cmake BASALT_MODELS, required by
-#     upstream). Default qwen4exp, the only one served here; BASALT_MODELS in
+#     upstream). Default "qwen4exp;museglimmer", the ones served here; BASALT_MODELS in
 #     the environment overrides, and it is in the stamp because it changes
 #     what the binary can load.
 #
@@ -35,7 +35,7 @@ BIN_NAME=${TOOL_BIN:-bin/basalt}
 # (cmake/target_arch.cmake), and its NVFP4 kernels need CUDA 13.
 MIN_CUDA=13.0
 
-basalt_models() { printf '%s' "${BASALT_MODELS:-qwen4exp}"; }
+basalt_models() { printf '%s' "${BASALT_MODELS:-qwen4exp;museglimmer}"; }
 
 version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
 
