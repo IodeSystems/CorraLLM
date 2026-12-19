@@ -233,12 +233,21 @@ build() {
     for d in serve tools data assets; do
         [ -d "$src/$d" ] && cp -a "$src/$d" "$stage/$d"
     done
-    cp -a "$src/requirements.txt" "$stage/" 2>/dev/null
     find "$stage" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null
 
     say "=== server venv ($uv)"
     "$uv" venv --relocatable --python python3 "$stage/.venv" >&2 || die "could not create the server venv"
-    VIRTUAL_ENV="$stage/.venv" "$uv" pip install -r "$src/requirements.txt" >&2 || die "could not install the server's Python requirements"
+    if [ -f "$src/uv.lock" ] && [ -f "$src/pyproject.toml" ]; then
+        # 0.8+ (upstream 6b1012efd): pyproject.toml + uv.lock replace requirements.txt;
+        # upstream's own build runs `uv sync --locked --inexact`. Synced into the
+        # relocatable venv above, so the build still travels as one tree.
+        cp -a "$src/pyproject.toml" "$src/uv.lock" "$stage/"
+        UV_PROJECT_ENVIRONMENT="$stage/.venv" "$uv" sync --project "$stage" --locked --inexact --no-dev >&2 \
+            || die "could not install the server's Python requirements (uv sync)"
+    else
+        cp -a "$src/requirements.txt" "$stage/" 2>/dev/null
+        VIRTUAL_ENV="$stage/.venv" "$uv" pip install -r "$src/requirements.txt" >&2 || die "could not install the server's Python requirements"
+    fi
 
     local id; id=$(build_id "$head")
     install_build "$stage" "$id"
