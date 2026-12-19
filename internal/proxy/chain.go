@@ -161,6 +161,9 @@ type chainCtx struct {
 	// tap holds corrallm's words, not the backend's, and nothing is learned.
 	rewrote bool
 	sent    map[string]any
+	// reasoningHeader is HeaderReasoning's value: what the replay stage did
+	// with the request's replayed reasoning. "" when it carried none.
+	reasoningHeader string
 	// notes are what the stages changed in the body, for the activity row.
 	notes []string
 
@@ -300,6 +303,20 @@ func candidateChain() ([]BodyStage, writerOrders) {
 				}
 			} else {
 				c.body = rewriteModelField(c.body, upstream)
+			}
+			return nil
+		}},
+		// Reasoning replay on the final hop (replayadapt.go): the body as this
+		// backend's build takes it. After the model rewrite (it is this
+		// backend's property), before wire-out (a Messages backend's thinking
+		// blocks are the anthropic translation's).
+		{name: "replay", applies: func(c *chainCtx) bool {
+			return (c.chat() || c.convertedMessages()) && !c.anthropic() && c.pr != nil && carriesReplay(c.body)
+		}, run: func(c *chainCtx) *stageError {
+			var note string
+			c.body, c.reasoningHeader, note = c.p.adaptReplay(c.body, c.name, c.backend, c.pr)
+			if note != "" {
+				c.notes = append(c.notes, note)
 			}
 			return nil
 		}},

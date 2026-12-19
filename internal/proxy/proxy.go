@@ -73,6 +73,10 @@ type Proxy struct {
 	// their next tool turn (thinking.go). Bounded LRU; never persists.
 	thinking *thinkingStore
 
+	// replay holds each backend build's reasoning-replay verdict, applied on
+	// the final hop (replayadapt.go).
+	replay replayState
+
 	// cacheTracker attributes each local chat turn's prompt-cache misses
 	// (P75, conversation.go). nil = off.
 	cacheTracker *cacheattr.Tracker
@@ -1557,6 +1561,11 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 			resp.Header.Del(HeaderZDR) // an upstream corrallm's; ours is on w
 			resp.Header.Set(HeaderServed, name)
 			answered = true
+			if c.reasoningHeader != "" {
+				resp.Header.Set(HeaderReasoning, c.reasoningHeader)
+			} else {
+				resp.Header.Del(HeaderReasoning) // an upstream corrallm's describes its own hop
+			}
 			if digest != "" {
 				resp.Header.Set(HeaderServedDigest, digest)
 			} else {
@@ -1803,6 +1812,9 @@ func (p *Proxy) handleInference(w http.ResponseWriter, r *http.Request) {
 		// tap). Never a resend: the caller already has it.
 		if proxyErr == nil {
 			c.learn(upHeaders)
+			if c.tap != nil && !c.rewrote && c.reasoningHeader != "" {
+				p.learnReplayRefusal(name, digest, c.tap.code, c.tap.body, c.body)
+			}
 		}
 		status := sc.code
 		errReason := ""
@@ -3784,6 +3796,7 @@ func (p *Proxy) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 				HeaderRequested:    "The model, alias or lane name the request asked for (activity.requested). On every reply, refusals included.",
 				HeaderServed:       "The model that answered (activity.served): for a lane, the member whose response this is — a member that refused and was failed over is never named. Absent when no model answered. The body's `model` is the upstream's own and is not rewritten.",
 				HeaderServedDigest: "What answered beyond its name, `sha256:<16 hex>` (activity.served_digest): for a backend corrallm runs, its spawned command — which pins the tool build — plus the path, size and modification time of each model file on it (not a content hash); for a remote upstream, its URL and model. Changes when the build, the weights or the command change. Set exactly when X-Corrallm-Served is; on a stream, a late `: x-corrallm-served-digest:` comment when the headers went first.",
+				HeaderReasoning:    "What corrallm did with the request's replayed reasoning (assistant reasoning_content, reasoning, reasoning_details) for the member that answered: `kept` or `dropped`, then that build's verdict (renders, ignores, refuses, requires_all, unknown) and what it rests on (props, probe, refusal, family). Absent when the request carried none. A client sends the best request; corrallm drops the fields only where the answering build refuses or ignores them.",
 				HeaderRequestID:    "The request's id, stored in activity.ticket on every row the request writes: yours if you sent X-Corrallm-Request-Id or X-Request-Id, else one corrallm minted. On a 429 it equals X-Corrallm-Ticket.",
 				HeaderQueuedMS:     "Milliseconds blocked in admission control, summed across every backend tried.",
 				HeaderLoadMS:       "Milliseconds waiting for a backend to become resident (0 when it was loaded).",

@@ -33,6 +33,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/iodesystems/agentkit/adapt v0.0.0-00010101000000-000000000000
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
@@ -59,3 +60,5 @@ require (
 )
 
 // gat lives in the iodesystems monorepo libs/ tree; same pattern as redline2.
+
+replace github.com/iodesystems/agentkit/adapt => ../agentkit.adapt/adapt
