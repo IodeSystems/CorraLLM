@@ -135,3 +135,37 @@ func TestReplayFamilyForRemote(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond) // a stray learn would hit the handler above
 }
+
+func TestReasoningEndpointShowsVerdictsAndCounts(t *testing.T) {
+	localOnly(t)
+	pr := backendProc(t, http.NotFoundHandler())
+	p := &Proxy{}
+	digest := servedDigest(config.Model{}, pr)
+	p.learnReplayRefusal("local-z", digest, 400,
+		[]byte(`{"error":{"message":"Unrecognized request argument supplied: reasoning_content"}}`), []byte(replayBody))
+	p.adaptReplay([]byte(replayBody), "local-z", config.Model{}, pr)
+	p.adaptReplay([]byte(replayBody), "local-z", config.Model{}, pr)
+
+	rec := httptest.NewRecorder()
+	p.handleReasoning(rec, httptest.NewRequest(http.MethodGet, "/v1/reasoning", nil))
+	var got struct {
+		Verdicts []replayVerdictView `json:"verdicts"`
+		Requests []replaySeenView    `json:"requests"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	if len(got.Verdicts) != 1 || got.Verdicts[0].Replay != "refuses" || got.Verdicts[0].Source != "refusal" ||
+		got.Verdicts[0].Fingerprint != digest {
+		t.Fatalf("verdicts = %+v", got.Verdicts)
+	}
+	if len(got.Requests) != 1 || got.Requests[0].Dropped != 2 || got.Requests[0].Kept != 0 ||
+		got.Requests[0].Last != "dropped; refuses (refusal)" {
+		t.Fatalf("requests = %+v", got.Requests)
+	}
+	rec = httptest.NewRecorder()
+	p.handleReasoning(rec, httptest.NewRequest(http.MethodPost, "/v1/reasoning", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST = %d", rec.Code)
+	}
+}

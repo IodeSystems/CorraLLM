@@ -7,8 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/agentkit/adapt"
@@ -50,6 +52,29 @@ const HeaderReasoning = "X-Corrallm-Reasoning"
 type replayState struct {
 	cache    adapt.Cache
 	learning sync.Map // name + "\x00" + digest -> struct{}: one learn per build
+	seen     sync.Map // name -> *replaySeen: what the stage did, since start
+}
+
+// replaySeen counts what the stage did for one served name since start, so
+// GET /v1/reasoning shows whether replay reaches a backend at all.
+type replaySeen struct {
+	kept, dropped atomic.Int64
+	mu            sync.Mutex
+	last          string // the last header value
+	lastAt        time.Time
+}
+
+func (s *replayState) count(name, header string, dropped bool) {
+	v, _ := s.seen.LoadOrStore(name, &replaySeen{})
+	rs := v.(*replaySeen)
+	if dropped {
+		rs.dropped.Add(1)
+	} else {
+		rs.kept.Add(1)
+	}
+	rs.mu.Lock()
+	rs.last, rs.lastAt = header, time.Now()
+	rs.mu.Unlock()
 }
 
 // replayLearnTimeout bounds one learn: the /props read and the probe's two
@@ -174,8 +199,10 @@ func (p *Proxy) adaptReplay(body []byte, name string, backend config.Model, pr *
 		verdict += " (" + string(v.Source) + ")"
 	}
 	if len(changes) == 0 {
+		p.replay.count(name, "kept; "+verdict, false)
 		return out, "kept; " + verdict, ""
 	}
+	p.replay.count(name, "dropped; "+verdict, true)
 	return out, "dropped; " + verdict, "reasoning " + changes[0].What + ": " + changes[0].Why
 }
 
@@ -194,4 +221,52 @@ func (p *Proxy) learnReplayRefusal(name, digest string, status int, respBody, se
 		slog.Info("reasoning replay learned", "model", name, "replay", string(v.Replay),
 			"source", string(v.Source), "evidence", v.Evidence, "digest", digest)
 	}
+}
+
+// replayVerdictView is one held verdict, as GET /v1/reasoning shows it.
+type replayVerdictView struct {
+	Model       string    `json:"model"`
+	Replay      string    `json:"replay"`
+	Source      string    `json:"source"`
+	Evidence    string    `json:"evidence,omitempty"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	At          time.Time `json:"at,omitzero"`
+}
+
+// replaySeenView is what the stage did for one served name since start.
+type replaySeenView struct {
+	Model   string    `json:"model"`
+	Kept    int64     `json:"kept"`
+	Dropped int64     `json:"dropped"`
+	Last    string    `json:"last"`
+	LastAt  time.Time `json:"last_at"`
+}
+
+// handleReasoning answers GET /v1/reasoning: each held verdict (the build it
+// was taken on, what it rests on) and, per served name, how many requests
+// carrying replayed reasoning kept or dropped it since start. A name with no
+// held verdict is answered from agentkit's family table on each request.
+func (p *Proxy) handleReasoning(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "invalid_request_error", "use GET")
+		return
+	}
+	verdicts := []replayVerdictView{}
+	for name, v := range p.replay.cache.All() {
+		verdicts = append(verdicts, replayVerdictView{Model: name, Replay: string(v.Replay), Source: string(v.Source),
+			Evidence: v.Evidence, Fingerprint: string(v.Fingerprint), At: v.At})
+	}
+	sort.Slice(verdicts, func(i, j int) bool { return verdicts[i].Model < verdicts[j].Model })
+	seen := []replaySeenView{}
+	p.replay.seen.Range(func(k, v any) bool {
+		rs := v.(*replaySeen)
+		rs.mu.Lock()
+		last, at := rs.last, rs.lastAt
+		rs.mu.Unlock()
+		seen = append(seen, replaySeenView{Model: k.(string), Kept: rs.kept.Load(), Dropped: rs.dropped.Load(), Last: last, LastAt: at})
+		return true
+	})
+	sort.Slice(seen, func(i, j int) bool { return seen[i].Model < seen[j].Model })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"verdicts": verdicts, "requests": seen})
 }
