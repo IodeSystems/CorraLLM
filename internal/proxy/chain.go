@@ -320,6 +320,19 @@ func candidateChain() ([]BodyStage, writerOrders) {
 			}
 			return nil
 		}},
+		// Thinking off on a Basalt build (thinkingoff.go): budget 1, because
+		// Basalt reads 0 as no cap and some templates think anyway. Before
+		// sampling, whose budget stage leaves a present budget alone.
+		{name: "thinking-off", applies: func(c *chainCtx) bool {
+			return (c.chat() || c.convertedMessages()) && !c.anthropic() && c.pr != nil
+		}, run: func(c *chainCtx) *stageError {
+			var note string
+			c.body, note = c.p.withThinkingOff(c.body, c.name, c.backend, c.pr)
+			if note != "" {
+				c.notes = append(c.notes, note)
+			}
+			return nil
+		}},
 		{name: "sampling", applies: func(c *chainCtx) bool { return c.chat() || c.convertedMessages() }, run: func(c *chainCtx) *stageError {
 			var notes []string
 			c.body, notes = c.p.withSampling(c.body, c.backend, c.name, c.caller)

@@ -76,6 +76,8 @@ type Proxy struct {
 	// replay holds each backend build's reasoning-replay verdict, applied on
 	// the final hop (replayadapt.go).
 	replay replayState
+	// thinkingOff: which builds are Basalt, for an "off" request's budget (thinkingoff.go).
+	thinkingOff thinkingOffState
 
 	// cacheTracker attributes each local chat turn's prompt-cache misses
 	// (P75, conversation.go). nil = off.
