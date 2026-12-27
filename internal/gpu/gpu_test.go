@@ -348,3 +348,17 @@ func TestParseGPUCSVUtilization(t *testing.T) {
 		t.Errorf("card 1 util = %d, want unreported", *stats[1].UtilPct)
 	}
 }
+
+// A child in a process group of its own still counts when it is in the session
+// the backend leads (Basalt's engine holds the memory, not its server).
+func TestSumGroupCountsTheSessionsChildInItsOwnGroup(t *testing.T) {
+	prevP, prevS := PGIDFn, SessionFn
+	t.Cleanup(func() { PGIDFn, SessionFn = prevP, prevS })
+	pg := map[int]int{100: 100, 101: 101, 200: 200} // 101 left 100's group
+	sid := map[int]int{100: 100, 101: 100, 200: 7}  // but not its session
+	PGIDFn = func(pid int) (int, error) { return pg[pid], nil }
+	SessionFn = func(pid int) (int, error) { return sid[pid], nil }
+	if got := sumGroup(map[int]int{100: 10, 101: 18000, 200: 500}, 100); got != 18010 {
+		t.Fatalf("sum = %d, want 18010", got)
+	}
+}

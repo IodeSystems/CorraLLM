@@ -274,6 +274,10 @@ func sumGroup(procs map[int]int, pgid int) int {
 	for pid, mib := range procs {
 		if g, err := PGIDFn(pid); err == nil && g == pgid {
 			total += mib
+		} else if s, err := SessionFn(pid); err == nil && s == pgid {
+			// A child in a group of its own, in the session the backend leads:
+			// Basalt's engine, the process that holds the memory.
+			total += mib
 		}
 	}
 	return total
@@ -284,6 +288,30 @@ func sumGroup(procs map[int]int, pgid int) int {
 // have no /proc entry — can substitute a deterministic resolver. Production reads
 // /proc/<pid>/stat.
 var PGIDFn = procPGID
+
+// SessionFn resolves a pid's session id, the same kind of seam as PGIDFn. A
+// backend started detached leads its session (sid == its pgid), and a child of
+// it that moved to a process group of its own is still in it.
+var SessionFn = procSession
+
+// procSession returns the session id of pid from /proc/<pid>/stat: the 4th
+// field after the last ')' (state, ppid, pgrp, session).
+func procSession(pid int) (int, error) {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0, err
+	}
+	s := string(b)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 || i+1 >= len(s) {
+		return 0, fmt.Errorf("proc %d: malformed stat", pid)
+	}
+	fields := strings.Fields(s[i+1:])
+	if len(fields) < 4 {
+		return 0, fmt.Errorf("proc %d: short stat", pid)
+	}
+	return strconv.Atoi(fields[3])
+}
 
 // procPGID returns the process-group id of pid from /proc/<pid>/stat. The comm
 // field is parenthesized and may itself contain spaces/parens, so scan past the
