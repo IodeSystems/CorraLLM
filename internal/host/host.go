@@ -77,6 +77,10 @@ type Spec struct {
 	// spawn (adopt it) or as a stale one (reap it) — see proc.ReconcileAgent.
 	ConfigCmd string
 	Port      int
+	// Scratch names dirs the backend writes that nothing should outlive (its
+	// TMPDIR, a disk cache only it reads). The host empties them before the
+	// spawn and after the group exits, where the backend runs; see scratch.go.
+	Scratch []string
 }
 
 // Handle is one running backend process group.

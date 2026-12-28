@@ -59,6 +59,9 @@ type supervisedRec struct {
 	Port      int    `json:"port,omitempty"`
 	Started   int64  `json:"started,omitempty"` // unix millis
 	Log       string `json:"log,omitempty"`
+	// Scratch is emptied when an ADOPTED backend exits: the agent that started
+	// it, which would have, is gone.
+	Scratch []string `json:"scratch,omitempty"`
 	// Ident is the leader's identity, observed AFTER the spawn — see
 	// observeIdentity for why it cannot be known at spawn time.
 	Ident host.Identity `json:"ident,omitzero"`

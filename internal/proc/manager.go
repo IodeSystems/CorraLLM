@@ -918,7 +918,7 @@ func (m *Manager) load(name string, mdl config.Model, p *Process) {
 		spawnAt := time.Now()
 		h, err := m.hostFor(mdl.Server).Start(host.Spec{
 			Name: name, Key: p.key, Cmd: cmdStr, Out: out,
-			ConfigCmd: mdl.Cmd, Port: backendPort(mdl)})
+			ConfigCmd: mdl.Cmd, Port: backendPort(mdl), Scratch: mdl.Scratch})
 		if err != nil {
 			finish(StateFailed, err)
 			return

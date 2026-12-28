@@ -14,6 +14,8 @@ import (
 
 	shim "github.com/iodesystems/openai-claude-api-shim"
 	"gopkg.in/yaml.v3"
+
+	"github.com/iodesystems/corrallm/internal/host"
 )
 
 // Config is the corrallm domain config (the YAML file). It is the scheduler's
@@ -1325,6 +1327,16 @@ type Model struct {
 	// 262 MiB. They stayed invisible because the errors cancelled — until
 	// measurement made one side honest and the arithmetic stopped working.
 	RAMUsage map[string]string `yaml:"ramUsage,omitempty"` // per-pool footprint vector (cmd only)
+
+	// Scratch lists dirs this backend writes that nothing should outlive: the
+	// TMPDIR its cmd exports, a disk cache only it reads. corrallm empties each
+	// before the backend starts and again once it has exited, on the host it
+	// runs on, so a killed backend's temp files and a retired model's cache
+	// cannot build up. A disk cache listed here does not survive a restart.
+	// Only a dir corrallm made (it leaves a .corrallm-scratch file) or an empty
+	// one is ever emptied; any other is reported and left alone. ~ is expanded.
+	// (cmd only)
+	Scratch []string `yaml:"scratch,omitempty"`
 
 	// Pool names the DEVICE pool this model's weights live in — which card, on
 	// a server that has more than one. Placement only; it says nothing about
@@ -3271,6 +3283,14 @@ func (c *Config) Validate() error {
 		}
 		if m.Cmd != "" && m.Server == "" {
 			return fmt.Errorf("model %q: cmd set but no server", name)
+		}
+		for _, d := range m.Scratch {
+			if m.Cmd == "" {
+				return fmt.Errorf("model %q: scratch is for a spawned model (cmd)", name)
+			}
+			if err := host.CheckScratchPath(d); err != nil {
+				return fmt.Errorf("model %q: scratch: %w", name, err)
+			}
 		}
 		if err := ValidateProxyAPI(m.Proxy); err != nil {
 			return fmt.Errorf("model %q: %w", name, err)

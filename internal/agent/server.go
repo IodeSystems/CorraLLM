@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -112,6 +113,9 @@ func (s *Server) adopt(r supervisedRec) bool {
 		slog.Warn("agent: could not adopt a recorded backend", "id", r.ID, "pgid", r.PGID, "err", err)
 		ForgetSupervised(s.stateDir, r.PGID)
 		return false
+	}
+	if len(r.Scratch) > 0 {
+		h = withScratchCleared(h, r.Scratch, os.Stdout)
 	}
 	ring := newLogRing(500)
 	b := &supervised{
@@ -293,12 +297,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	// started from does not reach it. It is meant to outlive this agent.
 	started := time.Now()
 	h, err := s.host.Start(host.Spec{
-		Name:   req.Model,
-		Key:    req.Key,
-		Cmd:    req.Cmd,
-		Port:   req.Port,
-		Out:    out,
-		Detach: true,
+		Name:    req.Model,
+		Key:     req.Key,
+		Cmd:     req.Cmd,
+		Port:    req.Port,
+		Out:     out,
+		Detach:  true,
+		Scratch: req.Scratch,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -320,6 +325,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		recordSupervised(s.stateDir, supervisedRec{
 			PGID: pgid, Cmd: req.Cmd, ID: id, Key: req.Key, Model: req.Model,
 			ConfigCmd: req.ConfigCmd, Port: req.Port, Started: started.UnixMilli(), Log: logPath,
+			Scratch: req.Scratch,
 		})
 		go observeIdentity(s.stateDir, pgid, h.Done(), s.identityDelays)
 		// Drop the note when it exits, so startup only ever looks at things
@@ -568,4 +574,39 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
+}
+
+// scratchHandle is an adopted backend whose Done closes only once its scratch
+// dirs are emptied, as a spawned one's does (host.Local), so a respawn that
+// waits for Done never has its fresh scratch emptied under it.
+type scratchHandle struct {
+	host.Handle
+	done chan struct{}
+}
+
+func (h *scratchHandle) Done() <-chan struct{} { return h.done }
+
+func withScratchCleared(h host.Handle, dirs []string, out io.Writer) host.Handle {
+	w := &scratchHandle{Handle: h, done: make(chan struct{})}
+	go func() {
+		<-h.Done()
+		host.ClearScratch(dirs, out)
+		close(w.done)
+	}()
+	return w
+}
+
+// The optional measurements pass through, so wrapping costs no attribution.
+func (h *scratchHandle) MemoryByDeviceMiB() (map[string]int, error) {
+	if dm, ok := h.Handle.(host.DeviceMemory); ok {
+		return dm.MemoryByDeviceMiB()
+	}
+	return nil, errors.New("cannot attribute device memory")
+}
+
+func (h *scratchHandle) AnonBytes() (int64, error) {
+	if hm, ok := h.Handle.(host.HostMemory); ok {
+		return hm.AnonBytes()
+	}
+	return 0, errors.New("cannot attribute host memory")
 }

@@ -191,6 +191,9 @@ type StartRequest struct {
 	// Port is the loopback port the backend serves on. A restarted agent only
 	// adopts a recorded backend that still answers there.
 	Port int `json:"port,omitempty"`
+	// Scratch is the model's scratch dirs (host.Spec.Scratch), emptied here
+	// before the spawn and after the backend exits.
+	Scratch []string `json:"scratch,omitempty"`
 }
 
 // Backend is one supervised process group as the agent sees it.

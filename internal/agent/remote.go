@@ -213,7 +213,7 @@ func (r *RemoteHost) Start(s host.Spec) (host.Handle, error) {
 	}
 	var b Backend
 	if err := r.call(ctx, http.MethodPost, endpoint+"/agent/v1/backends",
-		StartRequest{Key: specKey(s), Model: s.Name, Cmd: s.Cmd, ConfigCmd: s.ConfigCmd, Port: s.Port}, &b); err != nil {
+		StartRequest{Key: specKey(s), Model: s.Name, Cmd: s.Cmd, ConfigCmd: s.ConfigCmd, Port: s.Port, Scratch: s.Scratch}, &b); err != nil {
 		return nil, fmt.Errorf("agent start on %s: %w", endpoint, err)
 	}
 	return r.handleFor(endpoint, b.ID, s.Out), nil

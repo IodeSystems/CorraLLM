@@ -185,7 +185,7 @@ func (m *Manager) TrialWith(ctx context.Context, id string, mdl config.Model, em
 	h, err := m.hostFor(mdl.Server).Start(host.Spec{
 		// Key, not just Name: reconciliation matches on it, and a mismatch gets
 		// the backend reaped as an orphan while this process is still starting.
-		Name: id, Key: key, Cmd: mdl.Cmd, Out: &trialSink{emit: emit},
+		Name: id, Key: key, Cmd: mdl.Cmd, Out: &trialSink{emit: emit}, Scratch: mdl.Scratch,
 	})
 	if err != nil {
 		return fail(TrialSpawn, err)

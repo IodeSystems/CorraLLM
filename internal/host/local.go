@@ -34,6 +34,7 @@ func (l *Local) Start(s Spec) (Handle, error) {
 	if err := portFree(s.Port); err != nil {
 		return nil, err
 	}
+	PrepareScratch(s.Scratch, s.Out)
 	shell, args := shellFor(s.Cmd)
 	cmd := exec.Command(shell, args...)
 	cmd.Stdout, cmd.Stderr = s.Out, s.Out
@@ -52,6 +53,9 @@ func (l *Local) Start(s Spec) (Handle, error) {
 	go func() {
 		err := cmd.Wait()
 		releaseGroup(h.pid)
+		// Before Done: a respawn waits for Done, so it never has its fresh
+		// scratch emptied under it.
+		ClearScratch(s.Scratch, s.Out)
 		h.mu.Lock()
 		h.err = err
 		h.mu.Unlock()
