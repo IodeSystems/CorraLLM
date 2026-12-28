@@ -607,3 +607,47 @@ func TestMessagesGuardHoldSendsABackendErrorAlone(t *testing.T) {
 		t.Errorf("checks = %d, refused = %v: a call that never finished was judged", checks, g.Refused)
 	}
 }
+
+// TestLoopTeeSplitEventAcrossWrites: an event split across two Writes is
+// still one event. loopTee holds the partial event in pending until the
+// "\n\n" terminator arrives, so the first fragment must reach the caller
+// not at all and the second Write must release the event byte-for-byte as
+// an unsplit feed would. The sharpest cuts are inside the JSON payload and
+// between the two newlines of the terminator: a Write that dispatched on a
+// single newline, or forwarded the first fragment half-parsed, fails here.
+func TestLoopTeeSplitEventAcrossWrites(t *testing.T) {
+	// Inside the JSON payload, mid-string.
+	insideJSON := strings.Index(evTextDelta, "Let me look.") + 3
+	// Between the two newlines of the "\n\n" terminator.
+	betweenNewlines := len(evTextDelta) - 1
+	for name, cut := range map[string]int{
+		"inside JSON payload": insideJSON,
+		"inside terminator":   betweenNewlines,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tee := newLoopTee(rec, &config.LoopDetection{}, nil, func() {})
+			tee.Header().Set("Content-Type", "text/event-stream")
+			tee.WriteHeader(http.StatusOK)
+			if _, err := tee.Write([]byte(evStart)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tee.Write([]byte(evTextDelta[:cut])); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.Body.String(); got != evStart {
+				t.Fatalf("partial event reached the caller after first Write: %q", got)
+			}
+			if _, err := tee.Write([]byte(evTextDelta[cut:])); err != nil {
+				t.Fatal(err)
+			}
+			if got := rec.Body.String(); got != evStart+evTextDelta {
+				t.Errorf("split event reassembled as %q, want %q", got, evStart+evTextDelta)
+			}
+			tee.finish()
+			if got := rec.Body.String(); got != evStart+evTextDelta {
+				t.Errorf("finish() changed a completed stream: %q", got)
+			}
+		})
+	}
+}
