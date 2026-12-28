@@ -245,3 +245,74 @@ func TestGuardrailToolCallsOnConvertedMessages(t *testing.T) {
 		t.Fatalf("clean reply: status %d, body %s", rec.Code, rec.Body)
 	}
 }
+
+// TestGuardOutWriterSplitLineAcrossWrites feeds a tool-call data: line split
+// across two Write calls inside the JSON payload. The first fragment has no
+// newline, so it must stay in held: neither forwarded half-parsed (its JSON
+// is incomplete, so addDeltas would miss the tool call) nor dropped (the
+// second fragment alone is incomplete too). The completed line is held until
+// [DONE], then released and checked whole, byte-for-byte as an unsplit feed.
+func TestGuardOutWriterSplitLineAcrossWrites(t *testing.T) {
+	textLine := `data: {"id":"s1","object":"chat.completion.chunk","model":"chat","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\n"
+	toolLine := `data: {"id":"s1","object":"chat.completion.chunk","model":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"t1","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"ls\"}"}}]}}]}` + "\n\n"
+	doneLine := "data: [DONE]\n\n"
+
+	newWriter := func() (*httptest.ResponseRecorder, *guardOutWriter, *[]string) {
+		rec := httptest.NewRecorder()
+		var checked []string
+		g := &guardOutWriter{ResponseWriter: rec, check: func(text string) []guardVerdict {
+			checked = append(checked, text)
+			return nil
+		}}
+		g.Header().Set("Content-Type", "text/event-stream")
+		g.WriteHeader(http.StatusOK)
+		return rec, g, &checked
+	}
+
+	// Unsplit control.
+	rec, g, checked := newWriter()
+	for _, line := range []string{textLine, toolLine, doneLine} {
+		if _, err := g.Write([]byte(line)); err != nil {
+			t.Fatalf("unsplit Write: %v", err)
+		}
+	}
+	want := textLine + toolLine + doneLine
+	if rec.Body.String() != want {
+		t.Fatalf("unsplit body = %q, want %q", rec.Body.String(), want)
+	}
+	if len(*checked) != 1 || !strings.Contains((*checked)[0], `calls the tool shell with the arguments {"cmd":"ls"}`) {
+		t.Fatalf("unsplit checks = %q, want one check of the joined call", *checked)
+	}
+
+	// Split inside the arguments value: "l|s".
+	cut := strings.Index(toolLine, `ls`) + 1
+	if cut <= 0 || cut >= len(toolLine) || strings.IndexByte(toolLine[:cut], '\n') >= 0 {
+		t.Fatalf("bad split point %d in %q", cut, toolLine)
+	}
+	rec, g, checked = newWriter()
+	if _, err := g.Write([]byte(textLine)); err != nil {
+		t.Fatalf("split Write text: %v", err)
+	}
+	if _, err := g.Write([]byte(toolLine[:cut])); err != nil {
+		t.Fatalf("split Write first fragment: %v", err)
+	}
+	if rec.Body.String() != textLine {
+		t.Fatalf("after first fragment body = %q, want only %q (fragment forwarded half-parsed or held dropped)", rec.Body.String(), textLine)
+	}
+	if _, err := g.Write([]byte(toolLine[cut:])); err != nil {
+		t.Fatalf("split Write second fragment: %v", err)
+	}
+	if rec.Body.String() != textLine {
+		t.Fatalf("after completed tool line body = %q, want only %q (tool line not held)", rec.Body.String(), textLine)
+	}
+	if _, err := g.Write([]byte(doneLine)); err != nil {
+		t.Fatalf("split Write [DONE]: %v", err)
+	}
+	if rec.Body.String() != want {
+		t.Fatalf("split body = %q, want %q (unsplit feed)", rec.Body.String(), want)
+	}
+	if len(*checked) != 1 || !strings.Contains((*checked)[0], `calls the tool shell with the arguments {"cmd":"ls"}`) {
+		t.Fatalf("split checks = %q, want one check of the joined call", *checked)
+	}
+}
+
