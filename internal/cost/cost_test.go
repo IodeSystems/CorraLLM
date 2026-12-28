@@ -3,8 +3,10 @@ package cost
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/corrallm/internal/config"
+	"github.com/iodesystems/corrallm/internal/priceref"
 )
 
 func model() *Model {
@@ -100,5 +102,43 @@ func TestAModelsOwnPriceBeatsItsType(t *testing.T) {
 	}
 	if c, p, g := m.ModelUSDByClass(config.Model{Type: "paid"}, 1, 1, 1); c != 1 || p != 1 || g != 1 {
 		t.Errorf("no price: want the type's rates, got %v/%v/%v", c, p, g)
+	}
+}
+
+// A model may name a catalogue's listed price as its type (its bill) or its
+// costEquivalent (its "would have cost"); the rates come from priceref, and
+// such a type is never the window's default baseline.
+func TestCatalogueTypesPriceTheModelsThatNameThem(t *testing.T) {
+	prev := priceref.Default
+	t.Cleanup(func() { priceref.Default = prev })
+	priceref.Default = &priceref.Store{}
+	priceref.Default.Set(map[string]priceref.Rates{
+		"meta/muse-glimmer-1.5":      {Prompt: 0.29e-6, Completion: 1.2e-6, CacheRead: 0.039e-6},
+		"anthropic/claude-haiku-5.5": {Prompt: 0.1e-6, Completion: 0.5e-6},
+	}, time.Now())
+	m := NewModel(&config.Config{
+		CostPerKwh: 0.14,
+		CommandCosts: map[string]map[string]any{
+			"local":  {"generateWattsPerToken": 0.00015},
+			"sonnet": {"extract": map[string]any{"processCostFactor": 2e-6, "generateCostFactor": 1e-5}},
+		},
+		Models: map[string]config.Model{
+			"glimmer": {Type: "local", CostEquivalent: "openrouter/meta/muse-glimmer-1.5"},
+			"haiku":   {Type: "openrouter/anthropic/claude-haiku-5.5"},
+			"gone":    {Type: "openrouter/not/listed"},
+		},
+	})
+	c, p, g := m.RequestUSDByClass("openrouter/meta/muse-glimmer-1.5", 1e6, 1e6, 1e6)
+	approx(t, c, 0.039)
+	approx(t, p, 0.29)
+	approx(t, g, 1.2)
+	// No listed cache-read price: a cached token bills as prompt.
+	c, _, _ = m.RequestUSDByClass("openrouter/anthropic/claude-haiku-5.5", 1e6, 0, 0)
+	approx(t, c, 0.1)
+	if !m.IsPaidType("openrouter/anthropic/claude-haiku-5.5") || m.IsPaidType("openrouter/not/listed") {
+		t.Fatal("paid types")
+	}
+	if got := m.PaidTypes(); len(got) != 1 || got[0] != "sonnet" {
+		t.Fatalf("default baselines = %v, want only the configured sonnet", got)
 	}
 }

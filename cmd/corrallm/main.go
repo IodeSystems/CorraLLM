@@ -39,6 +39,7 @@ import (
 	"github.com/iodesystems/corrallm/internal/handoff"
 	"github.com/iodesystems/corrallm/internal/metrics"
 	"github.com/iodesystems/corrallm/internal/modelwatch"
+	"github.com/iodesystems/corrallm/internal/priceref"
 	"github.com/iodesystems/corrallm/internal/proc"
 	"github.com/iodesystems/corrallm/internal/proxy"
 	"github.com/iodesystems/corrallm/internal/sched"
@@ -912,7 +913,23 @@ func serve(ctx context.Context, o serveOpts) error {
 
 	// OpenAI-compatible inference passthrough (raw, streaming — bypasses gat),
 	// gated by the fairshare admission scheduler (shared with the lanes read op).
+	// Listed prices for cost types named openrouter/<id> (priceref): the saved
+	// copy now, the public catalogue (no key) daily while a model names one.
+	priceref.Default.Load(filepath.Join(filepath.Dir(o.dbPath), "openrouter-prices.json"))
 	px := proxy.New(cfg, mgr, scheduler, st)
+	priceref.Default.OnChange(px.RebuildCost)
+	go priceref.Default.Run(ctx, &http.Client{Timeout: time.Minute}, func() bool {
+		c := px.Config()
+		if c == nil {
+			return false
+		}
+		for _, m := range c.AllModels() {
+			if len(priceref.Named(m.Type, m.CostEquivalent)) > 0 {
+				return true
+			}
+		}
+		return false
+	})
 	px.SetCacheTracker(cacheTracker)
 	px.SetCachePoller(cachePoller)
 	if succ != nil {

@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/iodesystems/corrallm/internal/config"
+	"github.com/iodesystems/corrallm/internal/priceref"
 )
 
 // Model is the cost model resolved from config: a $/kWh rate plus per-backend-
@@ -51,6 +52,11 @@ type typeCost struct {
 	// (`n`) and what every paid provider charges by.
 	imageWhPerImage  float64 // local: generation energy per image (Wh/image)
 	imageUSDPerImage float64 // paid: $ per generated image (>0 ⇒ paid image type)
+
+	// ref: the rates are a public catalogue's listed price (priceref), named by
+	// a model rather than written in commandCosts. Such a type prices the
+	// models that name it and is never the window's default baseline.
+	ref bool
 }
 
 // NewModel builds the cost model from config. Unknown/missing coefficients are
@@ -83,6 +89,22 @@ func NewModel(c *config.Config) *Model {
 			tc.cachedFactor = toFloat(extract["cachedCostFactor"])
 		}
 		m.byType[typ] = tc
+	}
+	// Types a model names that commandCosts does not write out: a catalogue's
+	// listed price (priceref). commandCosts wins for a name it has.
+	for _, mod := range c.AllModels() {
+		for _, typ := range []string{mod.Type, mod.CostEquivalent} {
+			if _, have := m.byType[typ]; have {
+				continue
+			}
+			if r, ok := priceref.Default.Lookup(typ); ok {
+				cached := r.CacheRead
+				if cached <= 0 {
+					cached = r.Prompt
+				}
+				m.byType[typ] = typeCost{procFactor: r.Prompt, genFactor: r.Completion, cachedFactor: cached, ref: true}
+			}
+		}
 	}
 	return m
 }
@@ -164,7 +186,7 @@ func (m *Model) ModelUSDByClass(b config.Model, cached, processed, generated int
 func (m *Model) PaidTypes() []string {
 	out := make([]string, 0, len(m.byType))
 	for typ, tc := range m.byType {
-		if tc.paid() {
+		if tc.paid() && !tc.ref {
 			out = append(out, typ)
 		}
 	}

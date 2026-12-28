@@ -4873,6 +4873,14 @@ func (p *Proxy) SetConfig(cfg *config.Config) {
 	p.syncSpendCounters(time.Now())
 }
 
+// RebuildCost rebuilds the derived cost model from the current config: a
+// catalogue's listed prices (priceref) changed under the same config.
+func (p *Proxy) RebuildCost() {
+	if cfg := p.config(); cfg != nil {
+		p.cost = cost.NewModel(cfg)
+	}
+}
+
 // RetryableHeader lets a CALLER volunteer its request for preemption.
 const RetryableHeader = "X-Corrallm-Retryable"
 

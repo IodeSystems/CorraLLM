@@ -3,6 +3,8 @@ package config
 import (
 	"sort"
 	"strings"
+
+	"github.com/iodesystems/corrallm/internal/priceref"
 )
 
 // Passthrough opts a provider in to serving every model its /v1/models lists,
@@ -195,7 +197,8 @@ func (pv Provider) spendsAgainstUSD() bool {
 func (c *Config) typePriced(typ string) bool {
 	params, ok := c.CommandCosts[typ]
 	if !ok {
-		return false
+		_, listed := priceref.Default.Lookup(typ) // a catalogue's listed price
+		return listed
 	}
 	extract, ok := params["extract"].(map[string]any)
 	if !ok {
