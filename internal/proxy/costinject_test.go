@@ -123,6 +123,57 @@ func TestCostInjectedStreaming(t *testing.T) {
 	}
 }
 
+// TestCostWriterSplitLineAcrossWrites: a usage data: line split across two
+// Writes, cut inside a JSON key, is held until its newline arrives and then
+// costed once, exactly as an unsplit feed. The first fragment must emit
+// nothing: forwarding it half-parsed, or dropping held and costing only the
+// second fragment, both lose the usage and fail the comparison.
+func TestCostWriterSplitLineAcrossWrites(t *testing.T) {
+	line := `data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":7}}` + "\n\n"
+	newWriter := func() (*httptest.ResponseRecorder, *costWriter) {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "text/event-stream")
+		c := &costWriter{ResponseWriter: rec, price: func(usage) (float64, string) { return 0.5, costFromPrices }}
+		c.WriteHeader(http.StatusOK)
+		return rec, c
+	}
+
+	unsplitRec, unsplit := newWriter()
+	if _, err := unsplit.Write([]byte(line)); err != nil {
+		t.Fatalf("unsplit Write: %v", err)
+	}
+	want := unsplitRec.Body.String()
+	if !strings.Contains(want, `"cost":0.5`) || !strings.Contains(want, `"cost_source":"price-table"`) ||
+		!strings.Contains(want, `"cost_currency":"USD"`) {
+		t.Fatalf("unsplit reference has no cost: %q", want)
+	}
+
+	cut := strings.Index(line, `"completion_tokens"`)
+	if cut < 0 {
+		t.Fatal("fixture has no completion_tokens key to split")
+	}
+	cut += len(`"completion_tok`) // inside the key, before its closing quote
+
+	splitRec, split := newWriter()
+	if n, err := split.Write([]byte(line[:cut])); err != nil || n != cut {
+		t.Fatalf("first fragment Write = %d, %v; want %d, nil", n, err, cut)
+	}
+	if splitRec.Body.Len() != 0 {
+		t.Errorf("first fragment forwarded half-parsed: %q", splitRec.Body.String())
+	}
+	if _, err := split.Write([]byte(line[cut:])); err != nil {
+		t.Fatalf("second fragment Write: %v", err)
+	}
+	split.finish()
+	got := splitRec.Body.String()
+	if got != want {
+		t.Errorf("split line downstream differs from unsplit:\n got %q\nwant %q", got, want)
+	}
+	if strings.Count(got, `"cost":`) != 1 {
+		t.Errorf("cost appears %d times, want 1: %q", strings.Count(got, `"cost":`), got)
+	}
+}
+
 // TestCostInjectedLargeBody: a body bigger than the held window streams
 // through whole, and the usage at its end still gets the cost.
 func TestCostInjectedLargeBody(t *testing.T) {
