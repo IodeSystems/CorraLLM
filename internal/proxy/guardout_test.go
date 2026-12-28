@@ -315,4 +315,3 @@ func TestGuardOutWriterSplitLineAcrossWrites(t *testing.T) {
 		t.Fatalf("split checks = %q, want one check of the joined call", *checked)
 	}
 }
-
