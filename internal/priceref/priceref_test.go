@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -71,5 +72,43 @@ func TestRefreshSavesAndLoadRestores(t *testing.T) {
 	again.Load(path)
 	if _, ok := again.Lookup("openrouter/meta/muse-glimmer-1.5"); !ok || again.FetchedAt().IsZero() {
 		t.Fatal("the saved prices did not load")
+	}
+}
+
+// Run fetches only while prices are wanted, and a Kick (a config reload that
+// names one) makes it look at once rather than at its next hourly check.
+func TestRunFetchesWhenWantedAndOnKick(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	prev := catalogURL
+	catalogURL = srv.URL
+	t.Cleanup(func() { catalogURL = prev })
+
+	var want atomic.Bool
+	s := &Store{rates: map[string]Rates{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx, srv.Client(), want.Load)
+	time.Sleep(100 * time.Millisecond)
+	if hits.Load() != 0 {
+		t.Fatal("fetched while no model names a price")
+	}
+	want.Store(true)
+	s.Kick()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Len() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s.Len() != 3 || hits.Load() != 1 {
+		t.Fatalf("after the kick: len=%d hits=%d", s.Len(), hits.Load())
+	}
+	s.Kick() // fresh prices held: no second fetch
+	time.Sleep(100 * time.Millisecond)
+	if hits.Load() != 1 {
+		t.Fatalf("fresh prices were fetched again: hits=%d", hits.Load())
 	}
 }

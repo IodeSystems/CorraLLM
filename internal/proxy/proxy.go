@@ -41,6 +41,7 @@ import (
 	"github.com/iodesystems/corrallm/internal/events"
 	"github.com/iodesystems/corrallm/internal/freeroster"
 	"github.com/iodesystems/corrallm/internal/metrics"
+	"github.com/iodesystems/corrallm/internal/priceref"
 	"github.com/iodesystems/corrallm/internal/proc"
 	"github.com/iodesystems/corrallm/internal/quota"
 	"github.com/iodesystems/corrallm/internal/sched"
@@ -4867,6 +4868,7 @@ func (p *Proxy) SetConfig(cfg *config.Config) {
 	}
 	p.cfg.Store(cfg)
 	p.cost = cost.NewModel(cfg)
+	priceref.Default.Kick() // the new config may name a catalogue price
 	p.seedQuota(cfg)
 	// The operator's CLI writes the database and asks for a reload.
 	p.reloadGrants()

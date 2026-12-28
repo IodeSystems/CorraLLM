@@ -35,6 +35,9 @@ const Prefix = "openrouter/"
 // CatalogURL is OpenRouter's public model list.
 const CatalogURL = "https://openrouter.ai/api/v1/models"
 
+// catalogURL is what Run fetches; tests point it at a local server.
+var catalogURL = CatalogURL
+
 // RefreshEvery is how often the catalogue is fetched again.
 const RefreshEvery = 24 * time.Hour
 
@@ -52,10 +55,26 @@ type Store struct {
 	fetchedAt time.Time
 	path      string
 	onChange  []func()
+	kick      chan struct{}
 }
 
 // Default is the process's catalogue.
 var Default = &Store{rates: map[string]Rates{}}
+
+// Kick asks Run to check again now (a config reload may have named a price),
+// rather than at its next hourly look. It never blocks.
+func (s *Store) Kick() {
+	s.mu.Lock()
+	if s.kick == nil {
+		s.kick = make(chan struct{}, 1)
+	}
+	k := s.kick
+	s.mu.Unlock()
+	select {
+	case k <- struct{}{}:
+	default:
+	}
+}
 
 // ID reports the catalogue model id a cost type names, and whether it names
 // one.
@@ -173,37 +192,53 @@ func (s *Store) Refresh(ctx context.Context, hc *http.Client, url string) error 
 	return nil
 }
 
-// Run refreshes the catalogue now when the saved prices are older than
-// RefreshEvery, then every RefreshEvery, until ctx ends. A failed fetch keeps
-// the prices held and tries again in an hour. Nothing is fetched while need
-// reports false (no model names a catalogue price); it is asked again hourly.
+// Run keeps the catalogue fresh until ctx ends: fetched when prices are wanted
+// (need) and none are held or they are older than RefreshEvery. need is asked
+// hourly, and at once on Kick (a config reload). A failed fetch keeps the
+// prices held and is tried again in an hour.
 func (s *Store) Run(ctx context.Context, hc *http.Client, need func() bool) {
-	wait := time.Duration(0)
-	if at := s.FetchedAt(); !at.IsZero() {
-		if age := time.Since(at); age < RefreshEvery {
-			wait = RefreshEvery - age
-		}
+	s.mu.Lock()
+	if s.kick == nil {
+		s.kick = make(chan struct{}, 1)
 	}
+	kick := s.kick
+	s.mu.Unlock()
+	var failedAt time.Time
 	for {
+		wait := time.Hour
+		if need == nil || need() {
+			due := time.Duration(0)
+			if at := s.FetchedAt(); !at.IsZero() {
+				due = RefreshEvery - time.Since(at)
+			}
+			if !failedAt.IsZero() {
+				if retry := time.Hour - time.Since(failedAt); retry > due {
+					due = retry
+				}
+			}
+			if due <= 0 {
+				fctx, cancel := context.WithTimeout(ctx, time.Minute)
+				err := s.Refresh(fctx, hc, catalogURL)
+				cancel()
+				if err != nil {
+					slog.Warn("openrouter prices not refreshed; the prices held stay", "err", err, "held", s.Len())
+					failedAt = time.Now()
+				} else {
+					slog.Info("openrouter prices refreshed", "models", s.Len())
+					failedAt = time.Time{}
+				}
+				continue
+			}
+			if due < wait {
+				wait = due
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-kick:
 		}
-		if need != nil && !need() {
-			wait = time.Hour
-			continue
-		}
-		fctx, cancel := context.WithTimeout(ctx, time.Minute)
-		err := s.Refresh(fctx, hc, CatalogURL)
-		cancel()
-		if err != nil {
-			slog.Warn("openrouter prices not refreshed; the prices held stay", "err", err, "held", s.Len())
-			wait = time.Hour
-			continue
-		}
-		slog.Info("openrouter prices refreshed", "models", s.Len())
-		wait = RefreshEvery
 	}
 }
 
