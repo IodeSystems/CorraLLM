@@ -392,3 +392,59 @@ func TestMessagesWriterCarriesCorrallmNotes(t *testing.T) {
 		t.Errorf("quiet stream: message_delta = %v", d)
 	}
 }
+
+// A note-bearing data: line split across two Writes is still read: note
+// holds the partial line in m.line until the newline arrives, so the loop
+// object and the content_filter cut survive the split and reach
+// message_delta exactly as an unsplit line does.
+func TestMessagesWriterNoteSplitLineAcrossWrites(t *testing.T) {
+	note := `{"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}],"loop":{"kind":"cycle"}}`
+	// Cut inside the loop object's value, so the first fragment already
+	// carries "loop" and finish_reason but no newline: a note parsed (or
+	// dropped) from that fragment alone would be lost.
+	cut := strings.Index(note, `"kind":"cycle"`) + len(`"kind":"cy`)
+	if cut < len(`"kind":"cy`) || cut >= len(note) {
+		t.Fatalf("no split point in %q", note)
+	}
+	run := func(split bool) string {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "text/event-stream")
+		m := newMessagesWriter(rec, "m")
+		m.WriteHeader(http.StatusOK)
+		if split {
+			if _, err := m.Write([]byte("data: " + note[:cut])); err != nil {
+				t.Fatal(err)
+			}
+			if m.notes != nil || m.cut {
+				t.Errorf("partial line recorded a note before its newline: notes=%v cut=%v", m.notes, m.cut)
+			}
+			if _, err := m.Write([]byte(note[cut:] + "\n\n")); err != nil {
+				t.Fatal(err)
+			}
+			if !m.cut || string(m.notes["loop"]) != `{"kind":"cycle"}` {
+				t.Errorf("completed split line: notes=%v cut=%v, want loop cycle and cut", m.notes, m.cut)
+			}
+		} else {
+			if _, err := m.Write([]byte("data: " + note + "\n\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := m.Write([]byte("data: [DONE]\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		m.finish()
+		return rec.Body.String()
+	}
+	unsplit, split := run(false), run(true)
+	if split != unsplit {
+		t.Errorf("split line downstream differs:\n unsplit %s\n split   %s", unsplit, split)
+	}
+	for _, want := range []string{`"kind":"cycle"`, `"stop_reason":"refusal"`} {
+		if !strings.Contains(split, want) {
+			t.Errorf("split output lacks %s: %s", want, split)
+		}
+	}
+	if !strings.HasSuffix(strings.TrimSpace(split), `{"type":"message_stop"}`) {
+		t.Errorf("no message_stop: %s", split)
+	}
+}
